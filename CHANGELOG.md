@@ -9,6 +9,15 @@ VoxTrace 프로젝트의 모든 중요한 변경사항은 이 문서에 기록�
 
 ## [Unreleased]
 
+### 2026-12-13
+
+#### Fixed
+- **CER 계산이 실제로는 단어 단위 WER이던 문제** (`backend/app/evaluation/metrics.py`)
+  - `jiwer.compute_measures` → `jiwer.process_characters` 로 문자 단위 계산
+  - 공백·문장부호 제거 정규화 추가 (`normalize_for_cer`)
+  - 빈 정답 텍스트는 `ValueError`
+  - 회귀 테스트 추가 (`backend/tests/test_metrics.py`)
+
 ### 2026-11-22
 
 #### Added

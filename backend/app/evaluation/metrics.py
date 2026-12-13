@@ -25,6 +25,16 @@ def normalize_korean_text(text: str) -> str:
     return text
 
 
+def normalize_for_cer(text: str) -> str:
+    """
+    CER 계산용 정규화: 공백과 문장부호를 모두 제거한다.
+
+    한국어는 띄어쓰기 규칙이 모델·전사자마다 달라 공백을 남기면
+    인식 품질과 무관한 차이가 오류로 집계된다.
+    """
+    return re.sub(r"[\s\W_]+", "", text)
+
+
 def calculate_cer(reference: str, hypothesis: str) -> Dict[str, float]:
     """
     Character Error Rate (CER) 계산
@@ -41,7 +51,7 @@ def calculate_cer(reference: str, hypothesis: str) -> Dict[str, float]:
             "substitutions": 5,      # 치환 오류 수
             "deletions": 2,          # 삭제 오류 수
             "insertions": 1,         # 삽입 오류 수
-            "total_chars": 64        # 총 문자 수
+            "total_chars": 64        # 정답 문자 수 (공백·문장부호 제외)
         }
     """
     try:
@@ -51,23 +61,23 @@ def calculate_cer(reference: str, hypothesis: str) -> Dict[str, float]:
             "jiwer 패키지가 필요합니다. 'poetry add jiwer' 또는 'pip install jiwer' 실행"
         )
 
-    # 공백 포함 문자 단위 계산 (한국어 CER)
-    ref_normalized = normalize_korean_text(reference)
-    hyp_normalized = normalize_korean_text(hypothesis)
+    # 공백·문장부호 제거 후 문자 단위 비교
+    # (띄어쓰기/구두점 습관 차이가 인식 오류로 잡히지 않도록)
+    ref_normalized = normalize_for_cer(reference)
+    hyp_normalized = normalize_for_cer(hypothesis)
 
-    # jiwer로 문자 단위 계산
+    if not ref_normalized:
+        raise ValueError("정답 텍스트가 비어 있어 CER을 계산할 수 없습니다.")
+
     # CER = (S + D + I) / N
     # S: Substitutions, D: Deletions, I: Insertions, N: Reference length
-    measures = jiwer.compute_measures(
-        ref_normalized,
-        hyp_normalized,
-    )
+    out = jiwer.process_characters(ref_normalized, hyp_normalized)
 
     return {
-        "cer": measures["wer"],  # jiwer의 wer이 사실상 CER (character 단위로 적용)
-        "substitutions": measures["substitutions"],
-        "deletions": measures["deletions"],
-        "insertions": measures["insertions"],
+        "cer": out.cer,
+        "substitutions": out.substitutions,
+        "deletions": out.deletions,
+        "insertions": out.insertions,
         "total_chars": len(ref_normalized),
     }
 
