@@ -60,7 +60,7 @@ RUNS: List[Dict[str, Any]] = [
     {"name": "medium__stable", "repo": "mlx-community/whisper-medium", "params": STABLE_PARAMS},
     # 후보 모델 (안정화 설정)
     {"name": "large-v3-turbo__stable", "repo": "mlx-community/whisper-large-v3-turbo", "params": STABLE_PARAMS},
-    {"name": "large-v3-8bit__stable", "repo": "mlx-community/whisper-large-v3-8bit", "params": STABLE_PARAMS},
+    {"name": "large-v3-8bit__stable", "repo": "mlx-community/whisper-large-v3-mlx-8bit", "params": STABLE_PARAMS},
     {"name": "large-v3-fp16__stable", "repo": "mlx-community/whisper-large-v3-mlx", "params": STABLE_PARAMS},
 ]
 
