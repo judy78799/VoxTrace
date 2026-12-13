@@ -343,8 +343,8 @@ backend/
   poetry.lock                     # 의존성 업데이트
 
 docs/
-  phase3-plan.md                  # Phase 3 계획
-  phase3-completion-report.md     # 본 문서
+  2026-11-18-phase3-plan.md                  # Phase 3 계획
+  2026-11-18-phase3-completion-report.md     # 본 문서
 ```
 
 **통계:**

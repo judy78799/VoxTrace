@@ -38,9 +38,9 @@
 - ✅ 개발 문서
   - `CLAUDE.md` - 개발 가이드 (한국어)
   - `README.md` - 프로젝트 설명 (한국어)
-  - `docs/phase1-completion-report.md` - Phase 1 완료 보고서
-  - `docs/DECISIONS.md` - 기술적 결정 기록
-  - `docs/CHANGELOG.md` - 이 파일
+  - `docs/2026-11-16-phase1-completion-report.md` - Phase 1 완료 보고서
+  - `docs/2026-11-16-DECISIONS.md` - 기술적 결정 기록
+  - `docs/2026-11-16-CHANGELOG.md` - 이 파일
 
 ### Changed - 변경사항
 - Backend 포트: 8000 → **8003** (사용자 요청)
@@ -126,5 +126,5 @@ chore: 빌드, 설정 변경
 
 **관련 문서:**
 - [개발 가이드](../CLAUDE.md)
-- [기술적 결정](./DECISIONS.md)
-- [Phase 1 보고서](./phase1-completion-report.md)
+- [기술적 결정](./2026-11-16-DECISIONS.md)
+- [Phase 1 보고서](./2026-11-16-phase1-completion-report.md)

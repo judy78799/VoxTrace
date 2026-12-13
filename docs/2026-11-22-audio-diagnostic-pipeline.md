@@ -337,7 +337,7 @@ await asr_model.unload()
 
 ## 참고 자료
 
-- 프로젝트 구조: `/docs/phase1-completion-report.md`
+- 프로젝트 구조: `/docs/2026-11-16-phase1-completion-report.md`
 - DB 스키마: `backend/app/db/models.py`
 - 평가 시스템: `backend/app/evaluation/`
 - CLAUDE.md 원칙: "투명한 불확실성", "실험적 비교"

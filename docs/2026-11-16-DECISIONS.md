@@ -330,5 +330,5 @@ SQLite + SQLAlchemy async + aiosqlite 사용
 ---
 
 **관련 문서:**
-- [Phase 완료 보고서](./phase1-completion-report.md)
-- [변경 이력](./CHANGELOG.md)
+- [Phase 완료 보고서](./2026-11-16-phase1-completion-report.md)
+- [변경 이력](./2026-11-16-CHANGELOG.md)

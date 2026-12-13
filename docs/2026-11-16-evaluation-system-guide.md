@@ -404,6 +404,6 @@ evaluation/
 ---
 
 **관련 문서:**
-- [Database Schema](./phase1-completion-report.md#데이터베이스-스키마)
-- [기술적 결정](./DECISIONS.md)
+- [Database Schema](./2026-11-16-phase1-completion-report.md#데이터베이스-스키마)
+- [기술적 결정](./2026-11-16-DECISIONS.md)
 - [CLAUDE.md - 평가 전략](../CLAUDE.md)

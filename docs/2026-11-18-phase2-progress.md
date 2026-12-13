@@ -295,4 +295,4 @@ frontend/src/components/
 
 **작성자:** Claude Code
 **최종 업데이트:** 2026-11-18 22:57 KST
-**다음 문서:** `phase3-plan.md` (ASR 모델 통합)
+**다음 문서:** `2026-11-18-phase3-plan.md` (ASR 모델 통합)
