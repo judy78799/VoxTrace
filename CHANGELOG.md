@@ -11,6 +11,15 @@ VoxTrace 프로젝트의 모든 중요한 변경사항은 이 문서에 기록�
 
 ### 2026-12-13
 
+#### Added
+- **ASR 모델 선정 벤치마크** (`backend/app/evaluation/asr_model_benchmark.py`)
+  - 비교 대상: medium(현재 백엔드 기본값/안정화 설정), large-v3-turbo, large-v3-8bit, large-v3 fp16
+  - 사전 다운로드로 측정 시간에서 다운로드 제외, 로딩·추론 시간 분리 측정
+  - 실행마다 별도 프로세스로 최대 메모리(MLX peak) 측정
+  - 불확실(avg_logprob) / 반복 의심(compression_ratio) / fallback 구간 수 집계
+  - 정답 텍스트 CER (화자 라벨 자동 제거), `--rescore` 로 재채점
+  - `--hf-home` 으로 외장 드라이브 모델 캐시 사용, 결과는 `data/benchmarks/` 에 저장
+
 #### Fixed
 - **CER 계산이 실제로는 단어 단위 WER이던 문제** (`backend/app/evaluation/metrics.py`)
   - `jiwer.compute_measures` → `jiwer.process_characters` 로 문자 단위 계산
