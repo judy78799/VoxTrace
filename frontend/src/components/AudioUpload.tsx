@@ -41,6 +41,7 @@ export function AudioUpload({ onUploadComplete, onTranscriptionComplete }: Audio
   const [enableEnhancement, setEnableEnhancement] = useState(false)
   const [enableVad, setEnableVad] = useState(true)
   const [enableAutoFilter, setEnableAutoFilter] = useState(false)
+  const [initialPrompt, setInitialPrompt] = useState('')
 
   // Filtering UI state
   const [showFilteredSegments, setShowFilteredSegments] = useState(false)
@@ -64,6 +65,7 @@ export function AudioUpload({ onUploadComplete, onTranscriptionComplete }: Audio
           enable_diarization: 'false',
           enable_enhancement: String(enableEnhancement),
           enable_auto_filter: String(enableAutoFilter),
+          ...(initialPrompt.trim() ? { initial_prompt: initialPrompt.trim() } : {}),
         })
       )
 
@@ -332,7 +334,7 @@ export function AudioUpload({ onUploadComplete, onTranscriptionComplete }: Audio
                 checked={enableVad}
                 onChange={(e) => setEnableVad(e.target.checked)}
               />
-              <span>🎙️ VAD (Voice Activity Detection) - 무음 구간 제거</span>
+              <span>🎙️ VAD - 음성 구간별로 나눠 전사 (끄면 파일 전체를 한 번에 전사, 반복 오류 위험)</span>
             </label>
             <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
               <input
@@ -341,6 +343,20 @@ export function AudioUpload({ onUploadComplete, onTranscriptionComplete }: Audio
                 onChange={(e) => setEnableAutoFilter(e.target.checked)}
               />
               <span>🔍 자동 필터링 - 의심 세그먼트 자동 숨기기 (반복 패턴 등)</span>
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+              <span>💬 참석자 이름 · 전문 용어 (선택)</span>
+              <textarea
+                value={initialPrompt}
+                onChange={(e) => setInitialPrompt(e.target.value)}
+                maxLength={1000}
+                rows={2}
+                placeholder="예: 회의록. 홍길동 선임, 김철수 책임. 연차, 결재, 정산"
+                style={{ width: '100%', resize: 'vertical', fontFamily: 'inherit' }}
+              />
+              <small style={{ color: '#666' }}>
+                인식률을 높이지만, 소리가 거의 없는 구간에서 이 문구가 그대로 출력될 수 있습니다 (낮은 신뢰도로 표시됨).
+              </small>
             </label>
           </div>
 

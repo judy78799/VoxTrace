@@ -110,3 +110,21 @@ def validate_audio_file(file_path: str, max_duration: Optional[float] = None) ->
         raise ValueError(f"Invalid channel count: {metadata['channels']}")
 
     return True
+
+
+def load_audio_16k_mono(file_path: str) -> "np.ndarray":
+    """
+    ffmpeg로 오디오를 16kHz 모노 float32 배열(-1.0 ~ 1.0)로 디코딩
+
+    원본 파일은 읽기만 한다. torchaudio 2.9+는 torchcodec 없이 파일 입출력이
+    불가능하므로 VAD/ASR 공통 입력은 ffmpeg로 만든다.
+    """
+    import numpy as np
+
+    result = subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-i", file_path,
+         "-f", "s16le", "-ac", "1", "-ar", "16000", "-"],
+        capture_output=True,
+        check=True,
+    )
+    return np.frombuffer(result.stdout, dtype=np.int16).astype(np.float32) / 32768.0

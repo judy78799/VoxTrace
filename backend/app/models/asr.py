@@ -12,6 +12,29 @@ from dataclasses import dataclass
 import mlx_whisper
 
 from app.models.base import BaseModel, ModelInfo
+from app.utils.audio import load_audio_16k_mono
+
+SAMPLE_RATE = 16000
+DEFAULT_MODEL = "large-v3-turbo"
+
+# 2026-12-13 ASR 설정 비교 실험 결과 (docs/2026-12-13-asr-settings-experiment.md)
+# - condition_on_previous_text=True: 한 번 놓치면 이후를 건너뛰어 CER 47~56%
+# - word_timestamps + hallucination_silence_threshold: 침묵 구간 환각 억제,
+#   세그먼트별 단어 신뢰도 계산에도 필요
+DECODE_OPTIONS = dict(
+    condition_on_previous_text=False,
+    word_timestamps=True,
+    hallucination_silence_threshold=2.0,
+    verbose=None,
+)
+
+
+def _word_confidence(seg: dict) -> Optional[float]:
+    """세그먼트 단어 확률 평균 (30초 창 단위 avg_logprob와 달리 세그먼트마다 다름)"""
+    words = seg.get("words") or []
+    if not words:
+        return None
+    return sum(w["probability"] for w in words) / len(words)
 
 
 @dataclass
@@ -22,6 +45,11 @@ class ASRSegment:
     end: float
     text: str
     confidence: Optional[float] = None
+    # 환각 판단용 원시 지표
+    word_confidence: Optional[float] = None
+    avg_logprob: Optional[float] = None
+    no_speech_prob: Optional[float] = None
+    compression_ratio: Optional[float] = None
 
 
 @dataclass
@@ -38,15 +66,15 @@ class ASRModel(BaseModel):
     ASR Model with MLX Whisper
 
     Apple Silicon optimized with Metal acceleration
-    Supports models: tiny, base, small, medium, large-v3
+    Supports models: tiny, base, small, medium, large-v3, large-v3-turbo
     """
 
-    def __init__(self, model_name: str = "medium"):
+    def __init__(self, model_name: str = DEFAULT_MODEL):
         """
         Initialize ASR model
 
         Args:
-            model_name: Whisper model size (tiny/base/small/medium/large-v3)
+            model_name: Whisper model (tiny/base/small/medium/large-v3/large-v3-turbo)
         """
         super().__init__()
         self.model_name = model_name
@@ -90,14 +118,24 @@ class ASRModel(BaseModel):
         audio_path: str,
         language: str = "ko",
         task: str = "transcribe",
+        initial_prompt: Optional[str] = None,
+        chunks: Optional[list[tuple[float, float]]] = None,
     ) -> ASRResult:
         """
         음성 파일을 텍스트로 변환
 
+        chunks가 주어지면 조각마다 transcribe()를 독립적으로 호출한다.
+        앞 조각의 출력이 다음 조각에 전달되지 않으므로 반복 환각이 번지지 않고,
+        initial_prompt가 모든 조각에 적용된다
+        (condition_on_previous_text=False에서는 첫 30초 창에만 적용됨).
+        근거: docs/2026-12-13-asr-settings-experiment.md
+
         Args:
-            audio_path: 오디오 파일 경로
+            audio_path: 오디오 파일 경로 (읽기만 함)
             language: 언어 코드 (ko, en, etc.)
             task: "transcribe" (전사) 또는 "translate" (번역)
+            initial_prompt: 참석자 이름, 전문 용어 등 (선택)
+            chunks: 원본 기준 (start, end) 초 단위 음성 조각. None이면 파일 전체
 
         Returns:
             ASRResult with segments and metadata
@@ -106,70 +144,69 @@ class ASRModel(BaseModel):
             await self.load()
 
         start_time = time.time()
+        prompt = initial_prompt.strip() if initial_prompt and initial_prompt.strip() else None
 
-        # 디버그 로깅
         print(f"\n{'='*60}")
         print(f"🎤 ASR Transcription Started")
         print(f"{'='*60}")
         print(f"📁 Audio Path: {audio_path}")
         print(f"🌐 Language: {language}")
         print(f"📦 Model: {self.hf_repo}")
-        print(f"🎯 Task: {task}")
+        print(f"🧩 Chunks: {len(chunks) if chunks is not None else 'whole file'}")
+        print(f"💬 Initial prompt: {'yes' if prompt else 'no'}")
         print(f"{'='*60}\n")
 
         try:
-            # MLX Whisper 전사 수행
-            result = mlx_whisper.transcribe(
-                audio_path,
-                path_or_hf_repo=self.hf_repo,
-                language=language,
-                task=task,
-                word_timestamps=False,  # 단어별 타임스탬프 (옵션)
-                verbose=False,
-            )
+            audio = load_audio_16k_mono(audio_path)
+            windows = chunks if chunks is not None else [(0.0, len(audio) / SAMPLE_RATE)]
 
-            # 전사 결과 로깅
-            print(f"\n{'='*60}")
-            print(f"✅ ASR Transcription Completed")
-            print(f"{'='*60}")
-            print(f"🌐 Detected Language: {result.get('language', 'unknown')}")
-            print(f"📝 Segments Count: {len(result.get('segments', []))}")
-            print(f"⏱️  Processing Time: {time.time() - start_time:.2f}s")
-
-            # 첫 3개 세그먼트 미리보기
-            if result.get('segments'):
-                print(f"\n📄 First 3 Segments Preview:")
-                for i, seg in enumerate(result['segments'][:3]):
-                    print(f"  [{i+1}] {seg['start']:.2f}s - {seg['end']:.2f}s: {seg['text'][:50]}...")
-
-            print(f"{'='*60}\n")
-
-            # ASRSegment로 변환
-            segments = []
-            for seg in result["segments"]:
-                # avg_logprob를 0-1 신뢰도로 변환 (대략적)
-                # logprob는 보통 -1 ~ 0 범위
-                confidence = max(0.0, min(1.0, seg.get("avg_logprob", -0.5) + 1.0))
-
-                segments.append(
-                    ASRSegment(
-                        start=seg["start"],
-                        end=seg["end"],
-                        text=seg["text"].strip(),
-                        confidence=confidence,
-                    )
+            segments: list[ASRSegment] = []
+            detected_language = language
+            for chunk_start, chunk_end in windows:
+                piece = audio[int(chunk_start * SAMPLE_RATE):int(chunk_end * SAMPLE_RATE)]
+                if len(piece) == 0:
+                    continue
+                result = mlx_whisper.transcribe(
+                    piece,
+                    path_or_hf_repo=self.hf_repo,
+                    language=language,
+                    task=task,
+                    initial_prompt=prompt,
+                    **DECODE_OPTIONS,
                 )
+                detected_language = result.get("language", detected_language)
+                for seg in result["segments"]:
+                    text = seg["text"].strip()
+                    if not text:
+                        continue
+                    word_conf = _word_confidence(seg)
+                    segments.append(
+                        ASRSegment(
+                            start=seg["start"] + chunk_start,
+                            end=seg["end"] + chunk_start,
+                            text=text,
+                            confidence=word_conf if word_conf is not None
+                            else max(0.0, min(1.0, seg.get("avg_logprob", -0.5) + 1.0)),
+                            word_confidence=word_conf,
+                            avg_logprob=seg.get("avg_logprob"),
+                            no_speech_prob=seg.get("no_speech_prob"),
+                            compression_ratio=seg.get("compression_ratio"),
+                        )
+                    )
 
             processing_time = time.time() - start_time
+            print(f"✅ ASR done: {len(segments)} segments from {len(windows)} window(s) "
+                  f"in {processing_time:.2f}s")
+            for i, seg in enumerate(segments[:3]):
+                print(f"  [{i+1}] {seg.start:.2f}s - {seg.end:.2f}s: {seg.text[:50]}")
 
             return ASRResult(
                 segments=segments,
-                language=result["language"],
+                language=detected_language,
                 processing_time=processing_time,
             )
 
         except Exception as e:
-            processing_time = time.time() - start_time
             print(f"❌ Transcription failed: {e}")
             raise
 

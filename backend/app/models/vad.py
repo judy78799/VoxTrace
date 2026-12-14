@@ -227,6 +227,74 @@ class VADModel(BaseModel):
                 Path(temp_wav_path).unlink()
                 print(f"🗑️  Cleaned up temporary WAV file")
 
+    async def detect_speech_chunks(
+        self,
+        audio,
+        threshold: float = 0.2,
+        min_speech_duration_ms: int = 200,
+        min_silence_duration_ms: int = 500,
+        max_chunk_s: float = 20.0,
+        merge_gap_s: float = 1.0,
+        pad_s: float = 0.2,
+    ) -> VADResult:
+        """
+        ASR 입력용 음성 조각 감지 (오디오를 수정하거나 저장하지 않음)
+
+        조각 타임스탬프는 원본 기준이다. ASR은 조각마다 독립적으로 추론한다.
+        기본값은 2026-12-13 ASR 설정 비교 실험의 최적값
+        (docs/2026-12-13-asr-settings-experiment.md, 설정 T):
+        - threshold 0.2: 0.35에서는 2초 이하 잡음 조각이 많이 생겨 환각 발생
+        - merge_gap_s 1.0 / max_chunk_s 20: 짧은 쉼만 합쳐 Whisper 30초 창 안에 유지
+
+        Args:
+            audio: 16kHz 모노 float32 numpy 배열
+        """
+        if not self._loaded:
+            await self.load()
+
+        start_time = time.time()
+        sr = self._sample_rate
+        wav = torch.from_numpy(audio)
+
+        speech_timestamps = get_speech_timestamps(
+            wav,
+            self._model,
+            threshold=threshold,
+            sampling_rate=sr,
+            min_speech_duration_ms=min_speech_duration_ms,
+            min_silence_duration_ms=min_silence_duration_ms,
+            max_speech_duration_s=max_chunk_s,
+            speech_pad_ms=0,
+            return_seconds=True,
+        )
+
+        # 짧은 쉼(merge_gap_s 이하)으로 떨어진 구간만 max_chunk_s 안에서 합친다
+        merged: list[list[float]] = []
+        for ts in speech_timestamps:
+            s, e = float(ts["start"]), float(ts["end"])
+            if merged and s - merged[-1][1] <= merge_gap_s and e - merged[-1][0] <= max_chunk_s:
+                merged[-1][1] = e
+            else:
+                merged.append([s, e])
+
+        original_duration = len(audio) / sr
+        segments = [
+            VADSegment(start=max(0.0, s - pad_s), end=min(original_duration, e + pad_s))
+            for s, e in merged
+        ]
+        speech_duration = sum(seg.end - seg.start for seg in segments)
+
+        print(f"🎙️  VAD chunks: {len(segments)} (speech {speech_duration:.1f}s / {original_duration:.1f}s, "
+              f"threshold={threshold})")
+
+        return VADResult(
+            segments=segments,
+            original_duration=original_duration,
+            processed_duration=speech_duration,
+            silence_removed=original_duration - speech_duration,
+            processing_time=time.time() - start_time,
+        )
+
     def get_info(self) -> ModelInfo:
         """모델 정보 반환"""
         return ModelInfo(

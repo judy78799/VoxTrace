@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Optional
 
-from fastapi import APIRouter, File, UploadFile, HTTPException, Depends, Form
+from fastapi import APIRouter, File, UploadFile, HTTPException, Depends, Form, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,7 +29,7 @@ from app.schemas.audio import (
     SignalAnalysis,
     FrequencyAnalysis,
 )
-from app.utils.audio import extract_metadata_ffmpeg, validate_audio_file
+from app.utils.audio import extract_metadata_ffmpeg, load_audio_16k_mono, validate_audio_file
 from app.utils.post_processing import filter_suspicious_segments
 from app.core.config import settings
 
@@ -163,7 +163,7 @@ from app.models.vad import VADModel
 from app.models.audio_analysis import AudioAnalysisModel
 from app.models.enhancement import EnhancementModel
 
-asr_model = ASRModel(model_name="medium")
+asr_model = ASRModel()  # 기본: large-v3-turbo
 vad_model = VADModel()
 audio_analysis_model = AudioAnalysisModel(vad_model=vad_model)  # VAD 모델 전달
 enhancement_model = EnhancementModel()
@@ -284,30 +284,30 @@ async def transcribe_audio(
             print(f"⚠️  Enhancement failed, using original audio: {e}")
             # Enhancement 실패 시 원본 사용
 
-    # 4. VAD 전처리 (옵션)
+    # 4. VAD 음성 조각 감지 (옵션) - 오디오를 자르거나 저장하지 않고 조각 타임스탬프만 만든다
     audio_path_for_asr = audio_path_for_processing
     vad_result = None
+    asr_chunks = None
 
     if request.enable_vad:
         try:
-            print(f"🎙️  Applying VAD preprocessing...")
-            vad_result = await vad_model.process_audio(
-                audio_path=audio_path_for_processing,  # Enhancement 적용된 오디오 사용
-                output_path=None,  # 자동 생성 (_vad suffix)
+            print(f"🎙️  Detecting speech chunks (VAD)...")
+            vad_result = await vad_model.detect_speech_chunks(
+                load_audio_16k_mono(audio_path_for_processing)  # Enhancement 적용된 오디오 사용
             )
-            # VAD 처리된 파일 사용
-            audio_path_for_asr = str(Path(audio_path_for_processing).parent /
-                                    f"{Path(audio_path_for_processing).stem}_vad{Path(audio_path_for_processing).suffix}")
-            print(f"✅ VAD complete: {vad_result.silence_removed:.2f}s silence removed")
+            asr_chunks = [(seg.start, seg.end) for seg in vad_result.segments]
+            print(f"✅ VAD complete: {len(asr_chunks)} chunks")
         except Exception as e:
-            print(f"⚠️  VAD failed, using previous audio: {e}")
-            # VAD 실패 시 이전 단계 오디오 사용
+            print(f"⚠️  VAD failed, transcribing whole file: {e}")
+            # VAD 실패 시 파일 전체 전사
 
     # 5. ASR 모델로 전사 수행
     try:
         asr_result = await asr_model.transcribe(
             audio_path=audio_path_for_asr,
             language=request.language,
+            initial_prompt=request.initial_prompt,
+            chunks=asr_chunks,
         )
     except Exception as e:
         raise HTTPException(
@@ -360,6 +360,8 @@ async def transcribe_audio(
             "end": seg.end,
             "text": seg.text,
             "confidence": seg.confidence if seg.confidence is not None else 1.0,
+            "compression_ratio": seg.compression_ratio,
+            "word_confidence": seg.word_confidence,
         }
         for seg in asr_result.segments
     ]
@@ -447,6 +449,7 @@ async def transcribe_audio_stream(
     enable_diarization: bool = False,
     enable_enhancement: bool = False,
     enable_auto_filter: bool = False,
+    initial_prompt: Optional[str] = Query(None, max_length=1000),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -552,9 +555,10 @@ async def transcribe_audio_stream(
             # 4. VAD (옵션)
             audio_path_for_asr = audio_path_for_processing
             vad_result = None
+            asr_chunks = None
 
             if enable_vad:
-                yield f"data: {json.dumps({'step': 'vad', 'substep': 'start', 'message': '🎙️ VAD 처리 중 (무음 제거)...', 'progress': 40})}\n\n"
+                yield f"data: {json.dumps({'step': 'vad', 'substep': 'start', 'message': '🎙️ VAD 음성 구간 감지 중...', 'progress': 40})}\n\n"
                 await asyncio.sleep(0.05)
                 try:
                     yield f"data: {json.dumps({'step': 'vad', 'substep': 'model_loading', 'substep_message': 'Silero VAD 모델 로딩 중...', 'progress': 41})}\n\n"
@@ -563,19 +567,17 @@ async def transcribe_audio_stream(
                     yield f"data: {json.dumps({'step': 'vad', 'substep': 'detecting', 'substep_message': '음성 구간 감지 중...', 'progress': 43})}\n\n"
                     await asyncio.sleep(0.05)
 
-                    vad_result = await vad_model.process_audio(
-                        audio_path=audio_path_for_processing,
-                        output_path=None,
+                    vad_result = await vad_model.detect_speech_chunks(
+                        load_audio_16k_mono(audio_path_for_processing)
                     )
-                    audio_path_for_asr = str(Path(audio_path_for_processing).parent /
-                                            f"{Path(audio_path_for_processing).stem}_vad{Path(audio_path_for_processing).suffix}")
+                    asr_chunks = [(seg.start, seg.end) for seg in vad_result.segments]
 
-                    yield f"data: {json.dumps({'step': 'vad', 'substep': 'merging', 'substep_message': '세그먼트 병합 및 무음 제거 중...', 'progress': 47})}\n\n"
+                    yield f"data: {json.dumps({'step': 'vad', 'substep': 'merging', 'substep_message': '짧은 쉼 병합 및 조각 생성 중...', 'progress': 47})}\n\n"
                     await asyncio.sleep(0.05)
 
-                    yield f"data: {json.dumps({'step': 'vad', 'substep': 'complete', 'message': f'✅ VAD 완료 ({vad_result.silence_removed:.1f}초 제거)', 'progress': 50})}\n\n"
+                    yield f"data: {json.dumps({'step': 'vad', 'substep': 'complete', 'message': f'✅ VAD 완료 (음성 조각 {len(asr_chunks)}개, 무음 {vad_result.silence_removed:.1f}초 건너뜀)', 'progress': 50})}\n\n"
                 except Exception as e:
-                    yield f"data: {json.dumps({'step': 'vad', 'substep': 'error', 'message': '⚠️ VAD 실패, 이전 오디오 사용', 'progress': 50})}\n\n"
+                    yield f"data: {json.dumps({'step': 'vad', 'substep': 'error', 'message': '⚠️ VAD 실패, 파일 전체 전사', 'progress': 50})}\n\n"
             else:
                 yield f"data: {json.dumps({'step': 'vad', 'substep': 'skipped', 'message': '⏭️ VAD 생략', 'progress': 50})}\n\n"
 
@@ -601,6 +603,8 @@ async def transcribe_audio_stream(
                 asr_result = await asr_model.transcribe(
                     audio_path=audio_path_for_asr,
                     language=language,
+                    initial_prompt=initial_prompt,
+                    chunks=asr_chunks,
                 )
 
                 yield f"data: {json.dumps({'step': 'transcribing', 'substep': 'segmenting', 'substep_message': '세그먼트 생성 및 타임스탬프 정렬 중...', 'progress': 82})}\n\n"
@@ -672,6 +676,8 @@ async def transcribe_audio_stream(
                     "end": seg.end,
                     "text": seg.text,
                     "confidence": seg.confidence if seg.confidence is not None else 1.0,
+                    "compression_ratio": seg.compression_ratio,
+                    "word_confidence": seg.word_confidence,
                 }
                 for seg in asr_result.segments
             ]

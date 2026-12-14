@@ -27,11 +27,16 @@ class TranscriptionRequest(BaseModel):
     """Request to transcribe audio"""
 
     file_id: str
-    enable_vad: bool = True  # Voice Activity Detection (무음 제거)
+    enable_vad: bool = True  # VAD 음성 조각별 독립 전사 (끄면 파일 전체를 한 번에 전사)
     enable_diarization: bool = True
     enable_enhancement: bool = False
     enable_auto_filter: bool = False  # 의심 세그먼트 자동 필터링
     language: str = "ko"
+    initial_prompt: Optional[str] = Field(
+        None,
+        max_length=1000,
+        description="참석자 이름, 전문 용어 등. 모든 음성 조각에 적용 (프롬프트 문구가 출력에 새어 나올 수 있음)",
+    )
 
 
 class QualityFlag(BaseModel):

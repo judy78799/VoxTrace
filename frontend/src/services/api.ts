@@ -39,6 +39,7 @@ export const api = {
       enable_enhancement?: boolean
       enable_auto_filter?: boolean
       language?: string
+      initial_prompt?: string
     } = {}
   ): Promise<TranscriptionResult> {
     const res = await fetch(`${API_BASE}/audio/transcribe`, {
@@ -51,6 +52,7 @@ export const api = {
         enable_enhancement: options.enable_enhancement ?? false,
         enable_auto_filter: options.enable_auto_filter ?? false,
         language: options.language ?? 'ko',
+        initial_prompt: options.initial_prompt?.trim() || null,
       }),
     })
     return res.json()

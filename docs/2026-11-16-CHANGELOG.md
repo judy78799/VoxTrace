@@ -9,6 +9,18 @@
 
 ## [Unreleased]
 
+### 변경 (2026-12-13) - ASR 설정 비교 실험 결과 적용
+근거: [`2026-12-13-asr-settings-experiment.md`](./2026-12-13-asr-settings-experiment.md) (CER 30.8% → 21.0%)
+- 기본 ASR 모델 `whisper-medium` → `whisper-large-v3-turbo`
+- VAD: 무음을 잘라 낸 파일을 만들던 방식 → 음성 조각 타임스탬프만 감지 (`VADModel.detect_speech_chunks`)
+  - 조각별로 독립 전사하고, 타임스탬프는 원본 기준으로 유지
+  - 기존 방식은 타임스탬프가 원본과 어긋났고, torchaudio 2.11에서는 저장 단계가 실패하던 문제 해결
+- Whisper 옵션: `condition_on_previous_text=False`, `word_timestamps=True`, `hallucination_silence_threshold=2.0`
+- 신뢰도: 30초 창 단위 `avg_logprob + 1` → 세그먼트별 단어 확률 평균
+- 품질 플래그 추가: `high_compression_ratio` (압축률 > 2.4), `low_word_confidence` (단어 신뢰도 < 0.3)
+- 전사 API와 UI에 `initial_prompt` (참석자 이름, 전문 용어) 추가
+- 오디오 디코딩을 ffmpeg로 통일 (`load_audio_16k_mono`)
+
 ### Phase 2 계획
 - 파일 업로드 실제 저장
 - Silero VAD 통합

@@ -190,11 +190,45 @@ def detect_suspicious_confidence_mismatch(
     return None
 
 
+# 2026-12-13 ASR 설정 비교 실험 (docs/2026-12-13-asr-settings-experiment.md)
+# 반복형 환각은 compression_ratio로, 프롬프트 누출·다른 언어 잡문은 단어 신뢰도로 잡힌다.
+COMPRESSION_RATIO_THRESHOLD = 2.4
+WORD_CONFIDENCE_THRESHOLD = 0.3
+
+
+def detect_hallucination_signals(
+    compression_ratio: Optional[float],
+    word_confidence: Optional[float],
+) -> List[QualityFlag]:
+    """
+    Whisper 디코더 지표로 환각 의심 표시 (삭제가 아니라 표시)
+
+    단어 확률 평균은 반복 환각 중에는 오히려 올라가므로(0.28 → 0.94)
+    반복은 compression_ratio로만 판단한다.
+    """
+    flags = []
+    if compression_ratio is not None and compression_ratio > COMPRESSION_RATIO_THRESHOLD:
+        flags.append(QualityFlag(
+            flag_type="high_compression_ratio",
+            severity="error",
+            reason=f"반복 생성 의심: 압축률 {compression_ratio:.1f} (> {COMPRESSION_RATIO_THRESHOLD})"
+        ))
+    if word_confidence is not None and word_confidence < WORD_CONFIDENCE_THRESHOLD:
+        flags.append(QualityFlag(
+            flag_type="low_word_confidence",
+            severity="error",
+            reason=f"지어낸 말 의심: 단어 신뢰도 {word_confidence*100:.0f}% (< {WORD_CONFIDENCE_THRESHOLD*100:.0f}%)"
+        ))
+    return flags
+
+
 def analyze_segment_quality(
     text: str,
     confidence: float,
     start_time: float,
     end_time: float,
+    compression_ratio: Optional[float] = None,
+    word_confidence: Optional[float] = None,
 ) -> Tuple[List[QualityFlag], bool]:
     """
     Analyze segment quality and return all detected issues
@@ -204,6 +238,8 @@ def analyze_segment_quality(
         confidence: Confidence score (0-1)
         start_time: Segment start time
         end_time: Segment end time
+        compression_ratio: Whisper 세그먼트 압축률 (있으면)
+        word_confidence: 세그먼트 단어 확률 평균 (있으면)
 
     Returns:
         Tuple of (list of quality flags, is_suspicious boolean)
@@ -223,6 +259,7 @@ def analyze_segment_quality(
     for flag in checks:
         if flag is not None:
             flags.append(flag)
+    flags.extend(detect_hallucination_signals(compression_ratio, word_confidence))
 
     # Determine if segment is suspicious (has any error-level flags)
     is_suspicious = any(flag.severity == "error" for flag in flags)
@@ -261,6 +298,8 @@ def filter_suspicious_segments(
             confidence=seg.get("confidence", 1.0),
             start_time=seg.get("start", 0.0),
             end_time=seg.get("end", 0.0),
+            compression_ratio=seg.get("compression_ratio"),
+            word_confidence=seg.get("word_confidence"),
         )
 
         # Add quality information to segment
