@@ -43,7 +43,7 @@ from typing import Any, Dict, List, Optional
 # 실행 구성
 # ---------------------------------------------------------------------------
 
-# mlx_whisper.transcribe 기본값 = 현재 backend/app/models/asr.py 설정
+# mlx_whisper.transcribe 기본값 (벤치마크 작성 시점의 backend asr.py 설정)
 DEFAULT_PARAMS: Dict[str, Any] = {}
 
 # 반복/환각 억제용 안정화 설정
@@ -69,6 +69,21 @@ SAMPLE_RATE = 16000
 LOW_LOGPROB = -1.0       # 이 값보다 낮은 avg_logprob 구간 = 불확실
 HIGH_COMPRESSION = 2.4   # 이 값보다 높은 compression_ratio 구간 = 반복 의심
 
+# 환각 필터 (삭제가 아니라 표시: 원문 text 는 그대로 두고 filtered CER 만 따로 계산)
+# - NO_SPEECH_FLAG: 참고 표시만 하고 단독으로는 제외하지 않음.
+#   2026-12-13 6분 녹음: 8bit 지어낸 구간 0.94 였지만 medium 은 실제 발화 구간
+#   (87~113초)도 0.84 → 단독 제외 시 진짜 발화가 지워짐. 30초 창 단위 값이고
+#   turbo 는 항상 0.0. 8bit 지어낸 구간은 compression_ratio·단어 반복으로 이미 잡힘.
+# - DUP_RUN_MIN: 같은 문장이 연속 N개 이상이면 두 번째부터 표시
+#   (구간마다는 압축률이 정상이라 compression_ratio 로 안 잡히는 반복 루프)
+NO_SPEECH_FLAG = 0.8
+DUP_RUN_MIN = 3
+WEAK = " (참고)"  # 이 표시만 있는 구간은 필터 후 CER 에서 제외하지 않음
+
+
+def is_excluded(flags: List[str]) -> bool:
+    return any(not f.endswith(WEAK) for f in flags)
+
 
 # ---------------------------------------------------------------------------
 # 지표
@@ -91,6 +106,54 @@ def compute_cer(reference: str, hypothesis: str) -> Dict[str, Any]:
     from app.evaluation.metrics import calculate_cer
 
     return calculate_cer(reference, hypothesis)
+
+
+def flag_segments(segments: List[Dict[str, Any]]) -> List[List[str]]:
+    """구간별 환각 의심 사유 목록 (빈 목록 = 정상)"""
+    from app.utils.post_processing import detect_character_repetition, detect_word_repetition
+
+    reasons: List[List[str]] = [[] for _ in segments]
+    for i, seg in enumerate(segments):
+        text = (seg.get("text") or "").strip()
+        cr = seg.get("compression_ratio")
+        ns = seg.get("no_speech_prob")
+        if cr is not None and cr > HIGH_COMPRESSION:
+            reasons[i].append(f"compression_ratio {cr:.1f}")
+        if ns is not None and ns > NO_SPEECH_FLAG:
+            reasons[i].append(f"no_speech_prob {ns:.2f}{WEAK}")
+        for detector in (detect_character_repetition, detect_word_repetition):
+            flag = detector(text)
+            if flag is not None and flag.severity == "error":
+                reasons[i].append(flag.flag_type)
+
+    # 연속 동일 문장
+    norm = [re.sub(r"[\s\W_]+", "", s.get("text") or "") for s in segments]
+    i = 0
+    while i < len(segments):
+        j = i
+        while j + 1 < len(segments) and norm[j + 1] == norm[i]:
+            j += 1
+        if norm[i] and j - i + 1 >= DUP_RUN_MIN:
+            for k in range(i + 1, j + 1):
+                reasons[k].append(f"consecutive_duplicate x{j - i + 1}")
+        i = j + 1
+    return reasons
+
+
+def score_record(rec: Dict[str, Any], reference: Optional[str]) -> None:
+    """환각 표시 + (정답이 있으면) 원문 CER / 표시 구간 제외 CER"""
+    segments = rec["segments"]
+    reasons = flag_segments(segments)
+    for seg, r in zip(segments, reasons):
+        seg["flags"] = r
+    kept = [s["text"] for s in segments if not is_excluded(s["flags"])]
+    rec["flagged_segments"] = sum(1 for s in segments if is_excluded(s["flags"]))
+    rec["flagged_sec"] = sum(s["end"] - s["start"] for s in segments if is_excluded(s["flags"]))
+    rec["weak_only_segments"] = sum(1 for s in segments if s["flags"] and not is_excluded(s["flags"]))
+    rec["filtered_text"] = " ".join(t.strip() for t in kept)
+    if reference is not None:
+        rec["cer_detail"] = compute_cer(reference, rec["text"])
+        rec["cer_filtered_detail"] = compute_cer(reference, rec["filtered_text"])
 
 
 # ---------------------------------------------------------------------------
@@ -196,49 +259,97 @@ def predownload(repos: List[str]) -> None:
         print(f"   → {path}")
 
 
+def _stats(values: List[float]) -> str:
+    if not values:
+        return "-"
+    mean = sum(values) / len(values)
+    if len(values) == 1:
+        return f"{mean:.2f}"
+    return f"{mean:.2f} ({min(values):.2f}–{max(values):.2f})"
+
+
 def write_summary(out_dir: Path, records: List[Dict[str, Any]], has_reference: bool) -> Path:
+    first = records[0]
     lines = [
         f"# ASR 모델 벤치마크 결과 ({out_dir.name})",
         "",
-        f"- 음성: `{records[0]['audio_path']}` ({records[0]['audio_duration_sec']:.1f}초"
-        + (f", 앞 {records[0]['clip_seconds']}초만" if records[0]["clip_seconds"] else "")
+        f"- 음성: `{first['audio_path']}` ({first['audio_duration_sec']:.1f}초"
+        + (f", 앞 {first['clip_seconds']}초만" if first["clip_seconds"] else "")
         + ")",
         f"- 장비: {platform.machine()} / {platform.platform()}",
-        f"- 시간은 다운로드 제외. 로딩과 추론을 분리 측정. 실행마다 별도 프로세스.",
-        f"- 불확실 구간: avg_logprob < {LOW_LOGPROB}, 반복 의심: compression_ratio > {HIGH_COMPRESSION}, "
-        "fallback: temperature > 0 으로 재디코딩된 구간",
+        "- 시간은 다운로드 제외. 로딩과 추론을 분리 측정. 실행마다 별도 프로세스.",
+        f"- 환각 표시(제외): compression_ratio > {HIGH_COMPRESSION}, "
+        f"문자/단어 반복(post_processing), 같은 문장 연속 {DUP_RUN_MIN}회 이상. "
+        "원문은 그대로 두고 '필터 후 CER'에서만 제외.",
+        f"- 참고 표시(제외 안 함): no_speech_prob > {NO_SPEECH_FLAG}",
+        "- 괄호는 반복 실행의 최소–최대.",
+        "",
+        "## 실행별 집계",
         "",
     ]
-    header = "| 실행 | 반복 | 로딩(s) | 추론(s) | RTF | 최대 메모리(GB) |"
-    sep = "|---|---|---|---|---|---|"
-    if has_reference:
-        header += " CER | S/D/I |"
-        sep += "---|---|"
-    header += " 불확실 | 반복 의심 | fallback | 구간 수 |"
-    sep += "---|---|---|---|"
-    lines += [header, sep]
 
+    by_run: Dict[str, List[Dict[str, Any]]] = {}
     for r in records:
-        row = (
-            f"| {r['run']} | {r['repeat']} | {r['load_sec']:.1f} | {r['infer_sec']:.1f} | "
-            f"{r['rtf']:.3f} | {r['peak_memory_gb']:.2f} |"
-        )
+        by_run.setdefault(r["run"], []).append(r)
+
+    header = "| 실행 | 횟수 |"
+    sep = "|---|---|"
+    if has_reference:
+        header += " CER % | 필터 후 CER % |"
+        sep += "---|---|"
+    header += " 추론(s) | RTF | 최대 메모리(GB) | 제외 구간 | 제외 시간(s) |"
+    sep += "---|---|---|---|---|"
+    lines += [header, sep]
+    for run, rs in by_run.items():
+        row = f"| {run} | {len(rs)} |"
         if has_reference:
-            c = r.get("cer_detail")
             row += (
-                f" {c['cer'] * 100:.2f}% | {c['substitutions']}/{c['deletions']}/{c['insertions']} |"
-                if c else " - | - |"
+                f" {_stats([r['cer_detail']['cer'] * 100 for r in rs])} |"
+                f" {_stats([r['cer_filtered_detail']['cer'] * 100 for r in rs])} |"
             )
         row += (
-            f" {r['low_confidence_segments']} | {r['repetition_suspect_segments']} | "
-            f"{r['fallback_segments']} | {r['num_segments']} |"
+            f" {_stats([r['infer_sec'] for r in rs])} | {_stats([r['rtf'] for r in rs])} |"
+            f" {max(r['peak_memory_gb'] for r in rs):.2f} |"
+            f" {_stats([float(r['flagged_segments']) for r in rs])} |"
+            f" {_stats([r['flagged_sec'] for r in rs])} |"
         )
         lines.append(row)
 
-    lines += ["", "## 앞부분 미리보기", ""]
+    lines += ["", "## 개별 실행", ""]
+    header = "| 실행 | 반복 | 로딩(s) | 추론(s) | 최대 메모리(GB) |"
+    sep = "|---|---|---|---|---|"
+    if has_reference:
+        header += " CER | S/D/I | 필터 후 CER |"
+        sep += "---|---|---|"
+    header += " 제외 | 참고만 | fallback | 구간 수 |"
+    sep += "---|---|---|---|"
+    lines += [header, sep]
     for r in records:
-        if r["repeat"] == 1:
-            lines.append(f"- **{r['run']}**: {r['text'][:150]}…")
+        row = f"| {r['run']} | {r['repeat']} | {r['load_sec']:.1f} | {r['infer_sec']:.1f} | {r['peak_memory_gb']:.2f} |"
+        if has_reference:
+            c, cf = r["cer_detail"], r["cer_filtered_detail"]
+            row += (
+                f" {c['cer'] * 100:.2f}% | {c['substitutions']}/{c['deletions']}/{c['insertions']} |"
+                f" {cf['cer'] * 100:.2f}% |"
+            )
+        row += (
+            f" {r['flagged_segments']} | {r.get('weak_only_segments', 0)} |"
+            f" {r['fallback_segments']} | {r['num_segments']} |"
+        )
+        lines.append(row)
+
+    lines += ["", "## 표시된 구간", ""]
+    for r in records:
+        flagged = [s for s in r["segments"] if s.get("flags")]
+        if not flagged:
+            continue
+        lines.append(f"- **{r['run']} #{r['repeat']}**")
+        for seg in flagged[:8]:
+            lines.append(
+                f"  - {seg['start']:.0f}–{seg['end']:.0f}s [{', '.join(seg['flags'])}] {seg['text'].strip()[:60]}"
+            )
+        if len(flagged) > 8:
+            lines.append(f"  - … 외 {len(flagged) - 8}개")
 
     path = out_dir / "summary.md"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -251,7 +362,7 @@ def rescore(out_dir: Path, reference: str) -> None:
     for json_path in sorted(out_dir.glob("*.json")):
         rec = json.loads(json_path.read_text(encoding="utf-8"))
         rec.setdefault("repeat", 1)
-        rec["cer_detail"] = compute_cer(reference, rec["text"])
+        score_record(rec, reference)
         json_path.write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
         records.append(rec)
     if not records:
@@ -351,8 +462,7 @@ def main() -> None:
 
             rec = json.loads(json_path.read_text(encoding="utf-8"))
             rec["repeat"] = i
-            if reference is not None:
-                rec["cer_detail"] = compute_cer(reference, rec["text"])
+            score_record(rec, reference)
             json_path.write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
             (out_dir / f"{tag}.txt").write_text(rec["text"], encoding="utf-8")
             records.append(rec)
@@ -362,7 +472,11 @@ def main() -> None:
                 f"RTF {rec['rtf']:.3f} | 최대 메모리 {rec['peak_memory_gb']:.2f}GB"
             )
             if "cer_detail" in rec:
-                msg += f" | CER {rec['cer_detail']['cer'] * 100:.2f}%"
+                msg += (
+                    f" | CER {rec['cer_detail']['cer'] * 100:.2f}%"
+                    f" (필터 후 {rec['cer_filtered_detail']['cer'] * 100:.2f}%)"
+                )
+            msg += f" | 제외 {rec['flagged_segments']}구간/{rec['flagged_sec']:.0f}초"
             print(msg)
 
     if not records:

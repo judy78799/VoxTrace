@@ -9,6 +9,15 @@ VoxTrace 프로젝트의 모든 중요한 변경사항은 이 문서에 기록�
 
 ## [Unreleased]
 
+### 2026-12-14
+
+#### Added
+- **ASR 벤치마크 환각 필터 및 반복 측정 집계** (`backend/app/evaluation/asr_model_benchmark.py`)
+  - 제외: compression_ratio > 2.4, 문자/단어 반복(post_processing), 같은 문장 연속 3회 이상
+  - 참고 표시만: no_speech_prob > 0.8 (실제 발화 구간도 0.84가 나와 단독 제외 시 발화 손실)
+  - 원문 CER과 필터 후 CER을 함께 기록, 표시 구간은 원문에서 삭제하지 않음
+  - `--repeat` 결과를 실행별 평균(최소–최대)으로 집계
+
 ### 2026-12-13
 
 #### Added
