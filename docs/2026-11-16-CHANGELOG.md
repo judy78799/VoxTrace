@@ -9,6 +9,13 @@
 
 ## [Unreleased]
 
+### 추가 (2026-12-15) - 보조 지표 sWER
+근거: [`2026-12-15-asr-evaluation-metrics.md`](./2026-12-15-asr-evaluation-metrics.md)
+- `calculate_swer()`: 예측 띄어쓰기를 정답 기준으로 맞춘 뒤 어절 단위 WER (CER은 계속 주 지표)
+- 모델 선정 벤치마크 결과 JSON과 요약표, `BenchmarkRunner` 결과에 sWER 추가
+- 설정 비교 실험 결과 재채점: 설정 T는 CER 20.7%, sWER 30.1%, WER 41.2%
+- `calculate_wer()`: 지원 중단된 `jiwer.compute_measures` 대신 `jiwer.process_words` 사용 (결과 동일)
+
 ### 추가 (2026-12-14) - 전사 설정 DB 기록
 - `transcripts` 테이블에 `initial_prompt`(사용자 입력 원문), `decode_options`(JSON) 컬럼 추가
   - `decode_options`: 모델 저장소, mlx-whisper 버전, 언어, Whisper 디코딩 옵션, 조각 전사 여부·개수, VAD 설정(파일 전체 전사면 `null`)

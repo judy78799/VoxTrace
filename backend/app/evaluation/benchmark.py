@@ -140,10 +140,11 @@ class BenchmarkRunner:
                 "rtf": 0.25,
                 "cer": 12.5,
                 "wer": 18.3,
+                "swer": 9.8,
                 "resource_usage": {...}
             }
         """
-        from app.evaluation.metrics import calculate_cer, calculate_wer, calculate_rtf
+        from app.evaluation.metrics import calculate_cer, calculate_wer, calculate_swer, calculate_rtf
 
         # Warmup
         if self.warmup_runs > 0:
@@ -180,11 +181,13 @@ class BenchmarkRunner:
             transcription = benchmark_result["transcription"]
             cer_result = calculate_cer(ground_truth, transcription)
             wer_result = calculate_wer(ground_truth, transcription)
+            swer_result = calculate_swer(ground_truth, transcription)
 
             benchmark_result.update(
                 {
                     "cer": cer_result["cer"],
                     "wer": wer_result["wer"],
+                    "swer": swer_result["swer"],
                     "substitutions": cer_result["substitutions"],
                     "deletions": cer_result["deletions"],
                     "insertions": cer_result["insertions"],
@@ -214,6 +217,7 @@ class BenchmarkRunner:
                     "model": model_name,
                     "cer": result.get("cer", None),
                     "wer": result.get("wer", None),
+                    "swer": result.get("swer", None),
                     "rtf": result.get("rtf", None),
                     "peak_memory_mb": result.get("resource_usage", {}).get(
                         "peak_memory_mb", None

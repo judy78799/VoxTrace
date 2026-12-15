@@ -146,6 +146,10 @@
 - **torchaudio 2.11에는 torchcodec이 필요하다:** torchcodec이 없으면 `torchaudio.load`와 Silero VAD의 `read_audio`가 실패한다. 앱의 VAD는 ffmpeg로 변환하는 대체 경로([vad.py:114](../backend/app/models/vad.py#L114))가 있어서 동작하지만, 매번 이 대체 경로를 탄다.
 - 전사 앞부분에 나오는 정답의 웃음 표기(`ㅎㅎㅎ`)와 날짜 표기(`5/19일` ↔ `5월 19일`) 차이는 CER에 1%포인트 미만의 영향만 줬다.
 
+### 4.9 보조 지표 sWER (2026-12-15 추가)
+
+같은 결과를 띄어쓰기 보정 어절 단위 WER(sWER)로 다시 채점했다. T는 sWER 30.1%로 이 지표에서도 가장 낮았다. 반복 환각이 있는 설정은 sWER이 CER보다 낮게 나와서 sWER만으로는 비교할 수 없다. 자세한 내용은 [`2026-12-15-asr-evaluation-metrics.md`](./2026-12-15-asr-evaluation-metrics.md).
+
 ## 5. 결론과 권장 설정
 
 | 항목 | 권장 |

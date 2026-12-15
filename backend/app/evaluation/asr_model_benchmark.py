@@ -114,6 +114,15 @@ def compute_cer(reference: str, hypothesis: str) -> Dict[str, Any]:
     return calculate_cer(reference, hypothesis)
 
 
+def compute_swer(reference: str, hypothesis: str) -> Dict[str, Any]:
+    """보조 지표 sWER (예측 띄어쓰기를 정답 기준으로 맞춘 어절 단위 WER)"""
+    from app.evaluation.metrics import calculate_swer
+
+    result = calculate_swer(reference, hypothesis)
+    result.pop("normalized_hypothesis")  # 기록 JSON을 키우지 않도록
+    return result
+
+
 def flag_segments(segments: List[Dict[str, Any]]) -> List[List[str]]:
     """구간별 환각 의심 사유 목록 (빈 목록 = 정상)"""
     from app.utils.post_processing import detect_character_repetition, detect_word_repetition
@@ -160,6 +169,8 @@ def score_record(rec: Dict[str, Any], reference: Optional[str]) -> None:
     if reference is not None:
         rec["cer_detail"] = compute_cer(reference, rec["text"])
         rec["cer_filtered_detail"] = compute_cer(reference, rec["filtered_text"])
+        rec["swer_detail"] = compute_swer(reference, rec["text"])
+        rec["swer_filtered_detail"] = compute_swer(reference, rec["filtered_text"])
 
 
 # ---------------------------------------------------------------------------
@@ -301,8 +312,8 @@ def write_summary(out_dir: Path, records: List[Dict[str, Any]], has_reference: b
     header = "| 실행 | 횟수 |"
     sep = "|---|---|"
     if has_reference:
-        header += " CER % | 필터 후 CER % |"
-        sep += "---|---|"
+        header += " CER % | 필터 후 CER % | sWER % | 필터 후 sWER % |"
+        sep += "---|---|---|---|"
     header += " 추론(s) | RTF | 최대 메모리(GB) | 제외 구간 | 제외 시간(s) |"
     sep += "---|---|---|---|---|"
     lines += [header, sep]
@@ -312,6 +323,8 @@ def write_summary(out_dir: Path, records: List[Dict[str, Any]], has_reference: b
             row += (
                 f" {_stats([r['cer_detail']['cer'] * 100 for r in rs])} |"
                 f" {_stats([r['cer_filtered_detail']['cer'] * 100 for r in rs])} |"
+                f" {_stats([r['swer_detail']['swer'] * 100 for r in rs])} |"
+                f" {_stats([r['swer_filtered_detail']['swer'] * 100 for r in rs])} |"
             )
         row += (
             f" {_stats([r['infer_sec'] for r in rs])} | {_stats([r['rtf'] for r in rs])} |"
@@ -325,8 +338,8 @@ def write_summary(out_dir: Path, records: List[Dict[str, Any]], has_reference: b
     header = "| 실행 | 반복 | 로딩(s) | 추론(s) | 최대 메모리(GB) |"
     sep = "|---|---|---|---|---|"
     if has_reference:
-        header += " CER | S/D/I | 필터 후 CER |"
-        sep += "---|---|---|"
+        header += " CER | S/D/I | 필터 후 CER | sWER | 필터 후 sWER |"
+        sep += "---|---|---|---|---|"
     header += " 제외 | 참고만 | fallback | 구간 수 |"
     sep += "---|---|---|---|"
     lines += [header, sep]
@@ -334,9 +347,10 @@ def write_summary(out_dir: Path, records: List[Dict[str, Any]], has_reference: b
         row = f"| {r['run']} | {r['repeat']} | {r['load_sec']:.1f} | {r['infer_sec']:.1f} | {r['peak_memory_gb']:.2f} |"
         if has_reference:
             c, cf = r["cer_detail"], r["cer_filtered_detail"]
+            sw, swf = r["swer_detail"], r["swer_filtered_detail"]
             row += (
                 f" {c['cer'] * 100:.2f}% | {c['substitutions']}/{c['deletions']}/{c['insertions']} |"
-                f" {cf['cer'] * 100:.2f}% |"
+                f" {cf['cer'] * 100:.2f}% | {sw['swer'] * 100:.2f}% | {swf['swer'] * 100:.2f}% |"
             )
         row += (
             f" {r['flagged_segments']} | {r.get('weak_only_segments', 0)} |"
@@ -363,7 +377,7 @@ def write_summary(out_dir: Path, records: List[Dict[str, Any]], has_reference: b
 
 
 def rescore(out_dir: Path, reference: str) -> None:
-    """측정을 다시 돌리지 않고 저장된 전사 결과에 CER 만 다시 계산"""
+    """측정을 다시 돌리지 않고 저장된 전사 결과에 CER·sWER 을 다시 계산"""
     records = []
     for json_path in sorted(out_dir.glob("*.json")):
         rec = json.loads(json_path.read_text(encoding="utf-8"))
@@ -481,6 +495,7 @@ def main() -> None:
                 msg += (
                     f" | CER {rec['cer_detail']['cer'] * 100:.2f}%"
                     f" (필터 후 {rec['cer_filtered_detail']['cer'] * 100:.2f}%)"
+                    f" | sWER {rec['swer_detail']['swer'] * 100:.2f}%"
                 )
             msg += f" | 제외 {rec['flagged_segments']}구간/{rec['flagged_sec']:.0f}초"
             print(msg)
