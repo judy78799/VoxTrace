@@ -1,23 +1,53 @@
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
+:root {
+  /* Slate */
+  --bg: #020617;          /* slate-950 */
+  --panel: #0b1222;
+  --panel-2: #0f172a;     /* slate-900 */
+  --raised: #1e293b;      /* slate-800 */
+  --border: #1e293b;
+  --border-strong: #334155; /* slate-700 */
+  --text: #e2e8f0;        /* slate-200 */
+  --text-strong: #f8fafc;
+  --muted: #94a3b8;       /* slate-400 */
+  --faint: #64748b;       /* slate-500 */
+
+  /* Accent */
+  --accent: #6366f1;      /* indigo-500 */
+  --accent-hi: #818cf8;   /* indigo-400 */
+  --accent-soft: rgba(99, 102, 241, 0.14);
+  --violet: #8b5cf6;
+
+  /* Status */
+  --ok: #34d399;
+  --warn: #fb923c;
+  --risk: #f87171;
+
+  --radius: 10px;
+  --radius-sm: 6px;
+  --font: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Pretendard', 'Segoe UI', 'Noto Sans KR', sans-serif;
+  --mono: 'SF Mono', ui-monospace, Menlo, Consolas, monospace;
+
+  color-scheme: dark;
 }
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body, #root { height: 100%; }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
-    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
-    sans-serif;
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--bg);
   -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  background-color: #f5f5f5;
 }
 
-code {
-  font-family: 'SF Mono', Monaco, 'Cascadia Code', 'Roboto Mono', Consolas,
-    'Courier New', monospace;
-}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: none; }
+button:disabled { cursor: not-allowed; }
+:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
 
-#root {
-  min-height: 100vh;
-}
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--raised); border-radius: 10px; border: 2px solid var(--bg); }
+::-webkit-scrollbar-track { background: transparent; }

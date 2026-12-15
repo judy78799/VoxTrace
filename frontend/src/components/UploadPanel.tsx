@@ -1,0 +1,177 @@
+/**
+ * 업로드 화면: 파일 선택 → (선택) 전사 옵션 → 전사 시작
+ */
+
+import { useRef, useState } from 'react'
+import { formatFileSize } from '../utils/format'
+
+export interface TranscribeOptions {
+  enableEnhancement: boolean
+  enableVad: boolean
+  enableAutoFilter: boolean
+  initialPrompt: string
+}
+
+interface UploadPanelProps {
+  busy: boolean
+  error: string | null
+  onStart: (file: File, options: TranscribeOptions) => void
+}
+
+const MAX_SIZE = 500 * 1024 * 1024
+
+export function UploadPanel({ busy, error, onStart }: UploadPanelProps) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [file, setFile] = useState<File | null>(null)
+  const [localError, setLocalError] = useState<string | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const [showAdvanced, setShowAdvanced] = useState(false)
+  const [options, setOptions] = useState<TranscribeOptions>({
+    enableEnhancement: false,
+    enableVad: true,
+    enableAutoFilter: false,
+    initialPrompt: '',
+  })
+
+  const pick = (f: File | null | undefined) => {
+    if (!f) return
+    if (!f.type.startsWith('audio/') && !/\.(aiff?|wav|mp3|m4a|flac|ogg|webm)$/i.test(f.name)) {
+      setLocalError('오디오 파일만 올릴 수 있습니다')
+      return
+    }
+    if (f.size > MAX_SIZE) {
+      setLocalError(`파일이 너무 큽니다 (최대 500MB, 현재 ${formatFileSize(f.size)})`)
+      return
+    }
+    setLocalError(null)
+    setFile(f)
+  }
+
+  const set = <K extends keyof TranscribeOptions>(key: K, value: TranscribeOptions[K]) =>
+    setOptions((o) => ({ ...o, [key]: value }))
+
+  const shownError = localError ?? error
+
+  return (
+    <div className="upload-screen">
+      <div className="upload-card">
+        <div className="upload-heading">
+          <h1>새 전사</h1>
+          <p>잡음이 많거나 작게 녹음된 음성도 신뢰도와 함께 받아 적습니다.</p>
+        </div>
+
+        <div
+          className={`dropzone ${dragging ? 'dragging' : ''} ${file ? 'has-file' : ''}`}
+          onClick={() => inputRef.current?.click()}
+          onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => { e.preventDefault(); setDragging(false); pick(e.dataTransfer.files[0]) }}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') inputRef.current?.click() }}
+        >
+          {file ? (
+            <div className="dropzone-file">
+              <WaveIcon />
+              <div>
+                <div className="dropzone-file-name">{file.name}</div>
+                <div className="dropzone-file-meta">{formatFileSize(file.size)} · 다른 파일을 고르려면 클릭</div>
+              </div>
+            </div>
+          ) : (
+            <>
+              <WaveIcon />
+              <div className="dropzone-title">오디오 파일을 끌어다 놓거나 클릭해서 고르세요</div>
+              <div className="dropzone-hint">WAV · AIFF · MP3 · M4A · FLAC, 최대 500MB</div>
+            </>
+          )}
+        </div>
+        <input
+          ref={inputRef}
+          type="file"
+          accept="audio/*,.aif,.aiff"
+          hidden
+          onChange={(e) => pick(e.target.files?.[0])}
+        />
+
+        <label className="field">
+          <span className="field-label">참석자 이름 · 전문 용어 <em>선택</em></span>
+          <textarea
+            value={options.initialPrompt}
+            onChange={(e) => set('initialPrompt', e.target.value)}
+            maxLength={1000}
+            rows={2}
+            placeholder="예: 회의록. 홍길동 선임, 김철수 책임. 연차, 결재, 정산"
+          />
+          <span className="field-hint">
+            인식률을 높여 주지만, 소리가 거의 없는 구간에 이 문구가 그대로 나올 수 있습니다. 그런 구간은 낮은 신뢰도로 표시됩니다.
+          </span>
+        </label>
+
+        <button className="link-button" onClick={() => setShowAdvanced((v) => !v)} aria-expanded={showAdvanced}>
+          {showAdvanced ? '▾' : '▸'} 고급 설정
+        </button>
+        {showAdvanced && (
+          <div className="advanced">
+            <Toggle
+              checked={options.enableVad}
+              onChange={(v) => set('enableVad', v)}
+              title="발화 구간별로 나눠 전사"
+              hint="끄면 파일 전체를 한 번에 전사합니다. 같은 말이 반복되는 오류가 생기기 쉽습니다."
+            />
+            <Toggle
+              checked={options.enableEnhancement}
+              onChange={(v) => set('enableEnhancement', v)}
+              title="배경 잡음 제거"
+              hint="별도 파일로 만들어 인식에 쓰고, 결과 화면에서 원본과 바꿔 들어 볼 수 있습니다. 원본은 바뀌지 않습니다."
+            />
+            <Toggle
+              checked={options.enableAutoFilter}
+              onChange={(v) => set('enableAutoFilter', v)}
+              title="환각 의심 구간 숨기기"
+              hint="지우지 않고 접어 둡니다. 결과 화면에서 다시 펼칠 수 있습니다."
+            />
+          </div>
+        )}
+
+        {shownError && <div className="alert alert-error">{shownError}</div>}
+
+        <button
+          className="btn btn-primary btn-block"
+          disabled={!file || busy}
+          onClick={() => file && onStart(file, options)}
+        >
+          {busy ? '업로드 중…' : '전사 시작'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function Toggle({ checked, onChange, title, hint }: {
+  checked: boolean
+  onChange: (v: boolean) => void
+  title: string
+  hint: string
+}) {
+  return (
+    <label className="toggle">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span className="toggle-track" aria-hidden />
+      <span className="toggle-text">
+        <span className="toggle-title">{title}</span>
+        <span className="toggle-hint">{hint}</span>
+      </span>
+    </label>
+  )
+}
+
+function WaveIcon() {
+  return (
+    <svg className="wave-icon" viewBox="0 0 48 32" aria-hidden>
+      {[6, 14, 22, 10, 26, 16, 8, 20, 12].map((h, i) => (
+        <rect key={i} x={2 + i * 5} y={16 - h / 2} width="3" height={h} rx="1.5" />
+      ))}
+    </svg>
+  )
+}

@@ -8,6 +8,7 @@ import type {
   TranscriptionResult,
   ProjectResponse,
   HealthStatus,
+  SegmentEditResponse,
 } from '../types'
 
 const API_BASE = '/api'
@@ -28,6 +29,29 @@ export const api = {
       method: 'POST',
       body: formData,
     })
+    if (!res.ok) {
+      const body = await res.json().catch(() => null)
+      throw new Error(body?.detail ?? `업로드 실패 (${res.status})`)
+    }
+    return res.json()
+  },
+
+  /** 재생용 오디오 URL (Range 요청 지원, AIFF 등은 서버가 WAV로 변환) */
+  audioUrl(fileId: string, variant: 'original' | 'enhanced' = 'original'): string {
+    return `${API_BASE}/audio/file/${fileId}/audio?variant=${variant}`
+  },
+
+  /** 사용자 검증 텍스트 저장. AI 원문(original_text)은 서버에서 보존된다 */
+  async editSegment(segmentId: string, editedText: string): Promise<SegmentEditResponse> {
+    const res = await fetch(`${API_BASE}/transcripts/segments/${segmentId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ edited_text: editedText }),
+    })
+    if (!res.ok) {
+      const body = await res.json().catch(() => null)
+      throw new Error(body?.detail ?? `저장 실패 (${res.status})`)
+    }
     return res.json()
   },
 

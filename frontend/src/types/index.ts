@@ -20,7 +20,15 @@ export interface QualityFlag {
   reason: string  // Human-readable explanation
 }
 
+export interface WordTiming {
+  word: string
+  start: number
+  end: number
+  probability: number  // Whisper 단어 확률 (0-1)
+}
+
 export interface TranscriptionSegment {
+  id?: string  // DB transcript_segments.id (편집 저장용)
   start: number
   end: number
   text: string
@@ -29,6 +37,9 @@ export interface TranscriptionSegment {
   quality_flags?: QualityFlag[]
   is_suspicious?: boolean
   is_filtered?: boolean
+  words?: WordTiming[]
+  word_confidence?: number | null
+  compression_ratio?: number | null
 }
 
 export interface VADAnalysis {
@@ -69,6 +80,8 @@ export interface SignalAnalysis {
 
 export interface TranscriptionResult {
   file_id: string
+  transcript_id?: string
+  filename?: string
   segments: TranscriptionSegment[]
   language: string
   processing_time: number
@@ -78,6 +91,16 @@ export interface TranscriptionResult {
   audio_quality?: AudioQualityMetrics
   signal_analysis?: SignalAnalysis
   rtf?: number  // Real-Time Factor
+  initial_prompt_used?: boolean
+  enhanced_audio_available?: boolean
+}
+
+export interface SegmentEditResponse {
+  segment_id: string
+  original_text: string
+  edited_text: string | null  // null = AI 원문으로 되돌림
+  is_edited: boolean
+  edited_at: string
 }
 
 export interface ProjectResponse {
@@ -93,6 +116,7 @@ export interface HealthStatus {
   status: string
   models: {
     asr: string
+    asr_name?: string
     diarization: string
     vad: string
     enhancement: string

@@ -51,6 +51,8 @@ class ASRSegment:
     avg_logprob: Optional[float] = None
     no_speech_prob: Optional[float] = None
     compression_ratio: Optional[float] = None
+    # 단어별 시각(원본 기준 초)과 확률: [{"word", "start", "end", "probability"}]
+    words: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -194,6 +196,15 @@ class ASRModel(BaseModel):
                             avg_logprob=seg.get("avg_logprob"),
                             no_speech_prob=seg.get("no_speech_prob"),
                             compression_ratio=seg.get("compression_ratio"),
+                            words=[
+                                {
+                                    "word": w["word"],
+                                    "start": w["start"] + chunk_start,
+                                    "end": w["end"] + chunk_start,
+                                    "probability": w["probability"],
+                                }
+                                for w in seg.get("words") or []
+                            ],
                         )
                     )
 

@@ -68,12 +68,18 @@ async def root():
 @app.get("/api/health")
 async def health():
     """Detailed health check"""
+    from app.api import audio as audio_api
+
+    def state(model) -> str:
+        return "loaded" if getattr(model, "_loaded", False) else "not_loaded"
+
     return {
         "status": "healthy",
         "models": {
-            "asr": "not_loaded",
-            "diarization": "not_loaded",
-            "vad": "not_loaded",
-            "enhancement": "not_loaded",
+            "asr": state(audio_api.asr_model),
+            "asr_name": audio_api.asr_model.model_name,
+            "diarization": "not_implemented",  # Phase 4
+            "vad": state(audio_api.vad_model),
+            "enhancement": state(audio_api.enhancement_model),
         },
     }

@@ -9,6 +9,23 @@
 
 ## [Unreleased]
 
+### 변경 (2026-12-15) - 프론트엔드 워크스페이스 리디자인
+- 다크 테마(Slate-950 + 인디고/바이올렛)로 전면 교체, 개발용 Phase 안내 박스와 System Status 표 제거
+  - 엔진 상태는 상단 오른쪽 상태 점과 툴팁으로 축소. `/api/health`가 실제 모델 로드 상태를 반환
+- 흐름: 업로드 화면 → 3단계 진행 화면(오디오 전처리 → AI 음성 인식 → 텍스트 정제, 파형 애니메이션) → 워크스페이스
+- 워크스페이스 3단 레이아웃
+  - 좌측: 파일 정보, 검수 진행, 전사 설정
+  - 중앙: 단어 신뢰도 히트맵(70% 미만 주황, 40% 미만 빨강 점선), 단어·시각 클릭 시 해당 시점 재생, 재생 중 단어 강조, 더블클릭으로 바로 수정
+  - 우측: 품질 요약(평균 단어 신뢰도, 환각 의심, 확인 필요 단어, 발화 구간 비율, 입력 SNR, 잡음 제거 여부), 확인 필요 목록, 선택 구간 분석
+  - 하단: 파형 플레이어(확인 필요 구간 표시, 재생 속도), 원본/잡음 제거 오디오 전환
+- 내보내기: txt, srt, vtt, json (json은 AI 원문과 사용자 수정본을 구분)
+- 백엔드
+  - 전사 응답에 세그먼트 id, 단어별 시각·확률, 압축률, 단어 신뢰도, `transcript_id`, `enhanced_audio_available` 추가
+  - `GET /api/audio/file/{id}/audio?variant=original|enhanced`: 재생용 오디오(Range 지원). AIFF 등은 `data/processed/playback/`에 WAV 사본을 만들어 제공 (원본 불변)
+  - `PATCH /api/transcripts/segments/{id}`: 사용자 수정 저장. `original_text`는 보존하고 `transcript_edits`에 모든 변경 기록, AI 원문과 같으면 되돌림
+- 수정: 같은 파일을 다시 전사하면 `audio_quality_analysis` UNIQUE 위반으로 500이 나던 문제 (기존 분석을 교체)
+- 화면에 넣지 않은 항목 (데이터가 없어 지어낼 수 없음): 잡음 제거 개선량(dB), 화자 분리 점수·화자 필터, 대체 후보 단어, AI 요약
+
 ### 추가 (2026-12-15) - 보조 지표 sWER
 근거: [`2026-12-15-asr-evaluation-metrics.md`](./2026-12-15-asr-evaluation-metrics.md)
 - `calculate_swer()`: 예측 띄어쓰기를 정답 기준으로 맞춘 뒤 어절 단위 WER (CER은 계속 주 지표)

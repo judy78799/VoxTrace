@@ -47,9 +47,19 @@ class QualityFlag(BaseModel):
     reason: str = Field(..., description="Human-readable explanation")
 
 
+class WordTiming(BaseModel):
+    """단어별 시각과 Whisper 단어 확률"""
+
+    word: str
+    start: float
+    end: float
+    probability: float = Field(..., ge=0.0, le=1.0)
+
+
 class TranscriptionSegment(BaseModel):
     """Single transcription segment"""
 
+    id: Optional[str] = Field(None, description="DB transcript_segments.id (편집 저장에 사용)")
     start: float = Field(..., description="Start time in seconds")
     end: float = Field(..., description="End time in seconds")
     text: str
@@ -60,6 +70,11 @@ class TranscriptionSegment(BaseModel):
     quality_flags: list["QualityFlag"] = Field(default_factory=list, description="Detected quality issues")
     is_suspicious: bool = Field(False, description="Whether segment is flagged as suspicious")
     is_filtered: bool = Field(False, description="Whether segment is filtered out")
+
+    # 근거 데이터 (인스펙터 패널용)
+    words: list[WordTiming] = Field(default_factory=list)
+    word_confidence: Optional[float] = Field(None, description="단어 확률 평균")
+    compression_ratio: Optional[float] = Field(None, description="압축률 (반복 환각 지표)")
 
 
 class VADAnalysis(BaseModel):
@@ -121,6 +136,8 @@ class TranscriptionResult(BaseModel):
     """Complete transcription result"""
 
     file_id: str
+    transcript_id: Optional[str] = None
+    filename: Optional[str] = None
     segments: list[TranscriptionSegment]
     language: str
     processing_time: float
@@ -132,3 +149,5 @@ class TranscriptionResult(BaseModel):
     audio_quality: Optional[AudioQualityMetrics] = None
     signal_analysis: Optional[SignalAnalysis] = None
     rtf: Optional[float] = Field(None, description="Real-Time Factor (processing_time / audio_duration)")
+    initial_prompt_used: bool = False
+    enhanced_audio_available: bool = Field(False, description="잡음 제거 오디오를 재생할 수 있는지")

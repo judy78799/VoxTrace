@@ -12,8 +12,8 @@ from pathlib import Path
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, File, UploadFile, HTTPException, Depends, Form, Query
-from fastapi.responses import StreamingResponse
-from sqlalchemy import select
+from fastapi.responses import FileResponse, StreamingResponse
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.base import get_db
@@ -23,6 +23,7 @@ from app.schemas.audio import (
     TranscriptionRequest,
     TranscriptionResult,
     TranscriptionSegment,
+    WordTiming,
     QualityFlag,
     VADAnalysis,
     AudioQualityMetrics,
@@ -258,12 +259,17 @@ async def transcribe_audio(
             analyzed_at=datetime.now(),
             analysis_version="1.0.0",
         )
+        # 같은 파일을 다시 전사하면 최신 분석으로 교체 (audio_file_id는 UNIQUE)
+        await db.execute(
+            delete(AudioQualityAnalysis).where(AudioQualityAnalysis.audio_file_id == audio_file.id)
+        )
         db.add(quality_analysis)
         await db.commit()
         print(f"✅ Quality analysis saved to database")
 
     except Exception as e:
         print(f"⚠️  Signal analysis failed: {e}")
+        await db.rollback()  # 실패한 트랜잭션이 이후 전사 저장을 막지 않도록
         # 분석 실패해도 전사는 계속 진행
 
     # 3. Speech Enhancement (옵션)
@@ -334,9 +340,10 @@ async def transcribe_audio(
     db.add(transcript)
 
     # 세그먼트 저장
+    segment_ids = [str(uuid.uuid4()) for _ in asr_result.segments]
     for idx, seg in enumerate(asr_result.segments):
         db_segment = DBTranscriptSegment(
-            id=str(uuid.uuid4()),
+            id=segment_ids[idx],
             transcript_id=transcript.id,
             start_time=seg.start,
             end_time=seg.end,
@@ -356,17 +363,7 @@ async def transcribe_audio(
     print(f"\n🔍 Running post-processing quality analysis...")
 
     # 세그먼트를 딕셔너리 형태로 변환
-    segments_dict = [
-        {
-            "start": seg.start,
-            "end": seg.end,
-            "text": seg.text,
-            "confidence": seg.confidence if seg.confidence is not None else 1.0,
-            "compression_ratio": seg.compression_ratio,
-            "word_confidence": seg.word_confidence,
-        }
-        for seg in asr_result.segments
-    ]
+    segments_dict = build_segments_dict(asr_result, segment_ids)
 
     # 품질 분석 및 필터링
     processed_segments = filter_suspicious_segments(
@@ -384,26 +381,7 @@ async def transcribe_audio(
     print(f"✅ Post-processing complete\n")
 
     # 5. 응답 반환
-    response_segments = [
-        TranscriptionSegment(
-            start=seg["start"],
-            end=seg["end"],
-            text=seg["text"],
-            speaker=None,
-            confidence=seg["confidence"],
-            quality_flags=[
-                QualityFlag(
-                    type=flag["type"],
-                    severity=flag["severity"],
-                    reason=flag["reason"]
-                )
-                for flag in seg["quality_flags"]
-            ],
-            is_suspicious=seg["is_suspicious"],
-            is_filtered=seg["is_filtered"],
-        )
-        for seg in processed_segments
-    ]
+    response_segments = build_response_segments(processed_segments)
 
     # VAD 분석 정보
     vad_analysis = None
@@ -431,6 +409,8 @@ async def transcribe_audio(
 
     return TranscriptionResult(
         file_id=audio_file.id,
+        transcript_id=transcript.id,
+        filename=audio_file.filename,
         segments=response_segments,
         language=asr_result.language,
         processing_time=asr_result.processing_time,
@@ -440,7 +420,57 @@ async def transcribe_audio(
         audio_quality=audio_quality,
         signal_analysis=signal_analysis_result,
         rtf=rtf,
+        initial_prompt_used=bool((request.initial_prompt or "").strip()),
+        enhanced_audio_available=enhancement_result is not None,
     )
+
+
+def build_segments_dict(asr_result, segment_ids: list[str]) -> list[dict]:
+    """후처리 입력: ASR 세그먼트 + DB id (순서가 transcript_segments.segment_index와 같음)"""
+    return [
+        {
+            "id": seg_id,
+            "start": seg.start,
+            "end": seg.end,
+            "text": seg.text,
+            "confidence": seg.confidence if seg.confidence is not None else 1.0,
+            "compression_ratio": seg.compression_ratio,
+            "word_confidence": seg.word_confidence,
+            "words": seg.words,
+        }
+        for seg, seg_id in zip(asr_result.segments, segment_ids)
+    ]
+
+
+def build_response_segments(processed_segments: list[dict]) -> list[TranscriptionSegment]:
+    return [
+        TranscriptionSegment(
+            id=seg["id"],
+            start=seg["start"],
+            end=seg["end"],
+            text=seg["text"],
+            speaker=None,
+            confidence=seg["confidence"],
+            quality_flags=[
+                QualityFlag(type=flag["type"], severity=flag["severity"], reason=flag["reason"])
+                for flag in seg["quality_flags"]
+            ],
+            is_suspicious=seg["is_suspicious"],
+            is_filtered=seg["is_filtered"],
+            words=[WordTiming(**w) for w in seg["words"]],
+            word_confidence=seg["word_confidence"],
+            compression_ratio=seg["compression_ratio"],
+        )
+        for seg in processed_segments
+    ]
+
+
+def find_enhanced_audio(original_path: str) -> Optional[Path]:
+    """잡음 제거 결과 파일 (EnhancementModel이 원본 옆에 <stem>_enhanced_<방식>.wav로 저장)"""
+    original = Path(original_path)
+    candidates = sorted(original.parent.glob(f"{original.stem}_enhanced_*.wav"),
+                        key=lambda p: p.stat().st_mtime, reverse=True)
+    return candidates[0] if candidates else None
 
 
 def build_decode_options(asr_result, vad_result) -> dict:
@@ -653,9 +683,10 @@ async def transcribe_audio_stream(
             yield f"data: {json.dumps({'step': 'saving', 'substep': 'segments', 'substep_message': f'{len(asr_result.segments)}개 세그먼트 저장 중...', 'progress': 92})}\n\n"
             await asyncio.sleep(0.05)
 
+            segment_ids = [str(uuid.uuid4()) for _ in asr_result.segments]
             for idx, seg in enumerate(asr_result.segments):
                 db_segment = DBTranscriptSegment(
-                    id=str(uuid.uuid4()),
+                    id=segment_ids[idx],
                     transcript_id=transcript.id,
                     start_time=seg.start,
                     end_time=seg.end,
@@ -683,17 +714,7 @@ async def transcribe_audio_stream(
             yield f"data: {json.dumps({'step': 'post_processing', 'substep': 'filtering', 'substep_message': '의심 세그먼트 필터링 중...', 'progress': 96})}\n\n"
             await asyncio.sleep(0.05)
 
-            segments_dict = [
-                {
-                    "start": seg.start,
-                    "end": seg.end,
-                    "text": seg.text,
-                    "confidence": seg.confidence if seg.confidence is not None else 1.0,
-                    "compression_ratio": seg.compression_ratio,
-                    "word_confidence": seg.word_confidence,
-                }
-                for seg in asr_result.segments
-            ]
+            segments_dict = build_segments_dict(asr_result, segment_ids)
 
             processed_segments = filter_suspicious_segments(
                 segments_dict,
@@ -704,26 +725,7 @@ async def transcribe_audio_stream(
             await asyncio.sleep(0.05)
 
             # 8. 최종 결과 생성
-            response_segments = [
-                TranscriptionSegment(
-                    start=seg["start"],
-                    end=seg["end"],
-                    text=seg["text"],
-                    speaker=None,
-                    confidence=seg["confidence"],
-                    quality_flags=[
-                        QualityFlag(
-                            type=flag["type"],
-                            severity=flag["severity"],
-                            reason=flag["reason"]
-                        )
-                        for flag in seg["quality_flags"]
-                    ],
-                    is_suspicious=seg["is_suspicious"],
-                    is_filtered=seg["is_filtered"],
-                )
-                for seg in processed_segments
-            ]
+            response_segments = build_response_segments(processed_segments)
 
             vad_analysis = None
             if vad_result:
@@ -750,6 +752,8 @@ async def transcribe_audio_stream(
 
             final_result = TranscriptionResult(
                 file_id=audio_file.id,
+                transcript_id=transcript.id,
+                filename=audio_file.filename,
                 segments=response_segments,
                 language=asr_result.language,
                 processing_time=asr_result.processing_time,
@@ -759,6 +763,8 @@ async def transcribe_audio_stream(
                 audio_quality=audio_quality,
                 signal_analysis=signal_analysis_result,
                 rtf=rtf,
+                initial_prompt_used=bool((initial_prompt or "").strip()),
+                enhanced_audio_available=enhancement_result is not None,
             )
 
             # 9. 완료
@@ -801,6 +807,65 @@ async def get_audio_info(file_id: str, db: AsyncSession = Depends(get_db)):
             "size_mb": audio_file.size_bytes / 1024 / 1024,
         },
     }
+
+
+MEDIA_TYPES = {
+    ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".mp4": "audio/mp4",
+    ".aac": "audio/aac", ".flac": "audio/flac", ".ogg": "audio/ogg", ".webm": "audio/webm",
+    ".aif": "audio/aiff", ".aiff": "audio/aiff",
+}
+
+
+# Chrome/Firefox가 직접 재생하지 못하는 형식(AIFF 등)은 재생용 WAV 사본을 만든다
+BROWSER_PLAYABLE = {".wav", ".mp3", ".m4a", ".mp4", ".aac", ".flac", ".ogg", ".webm"}
+
+
+def playback_copy(source: Path, name: str) -> Path:
+    """
+    재생 전용 16-bit PCM WAV 사본 (원본은 읽기만 함, 샘플레이트·채널 유지).
+
+    data/processed/playback/에 한 번 만들어 두고, 원본보다 새로우면 다시 쓴다.
+    """
+    import subprocess
+
+    out_dir = Path(settings.PROCESSED_DIR) / "playback"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / f"{name}.wav"
+    if out.exists() and out.stat().st_mtime >= source.stat().st_mtime:
+        return out
+    tmp = out.with_suffix(".tmp.wav")
+    subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error", "-i", str(source), "-c:a", "pcm_s16le", str(tmp)],
+        check=True,
+    )
+    tmp.replace(out)
+    return out
+
+
+@router.get("/file/{file_id}/audio")
+async def get_audio_stream(
+    file_id: str,
+    variant: str = Query("original", pattern="^(original|enhanced)$"),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    재생용 오디오 (읽기 전용). variant=enhanced면 잡음 제거 결과 파일.
+
+    브라우저 Range 요청을 지원하므로 플레이어에서 바로 탐색할 수 있다.
+    """
+    result = await db.execute(select(AudioFile).where(AudioFile.id == file_id))
+    audio_file = result.scalar_one_or_none()
+    if not audio_file:
+        raise HTTPException(status_code=404, detail=f"Audio file not found: {file_id}")
+
+    path = Path(audio_file.original_path) if variant == "original" else find_enhanced_audio(audio_file.original_path)
+    if path is None or not path.exists():
+        raise HTTPException(status_code=404, detail=f"{variant} audio not available for: {file_id}")
+
+    if path.suffix.lower() not in BROWSER_PLAYABLE:
+        path = await asyncio.to_thread(playback_copy, path, f"{file_id}_{variant}")
+
+    return FileResponse(path, media_type=MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream"))
 
 
 @router.get("/file/{file_id}/quality-analysis")
