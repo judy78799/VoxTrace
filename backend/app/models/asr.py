@@ -5,9 +5,10 @@ Phase 3: MLX Whisper implementation for Apple Silicon
 Optimized for M4 Mac with Neural Engine acceleration
 """
 
+import importlib.metadata
 import time
 from typing import Optional
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import mlx_whisper
 
@@ -59,6 +60,8 @@ class ASRResult:
     segments: list[ASRSegment]
     language: str
     processing_time: float
+    # 재현용 전사 설정 (DB transcripts.decode_options에 저장)
+    decode_config: dict = field(default_factory=dict)
 
 
 class ASRModel(BaseModel):
@@ -204,11 +207,33 @@ class ASRModel(BaseModel):
                 segments=segments,
                 language=detected_language,
                 processing_time=processing_time,
+                decode_config=self.decode_config(language, task, windows if chunks is not None else None),
             )
 
         except Exception as e:
             print(f"❌ Transcription failed: {e}")
             raise
+
+    def decode_config(
+        self,
+        language: str,
+        task: str,
+        chunks: Optional[list[tuple[float, float]]],
+    ) -> dict:
+        """전사를 재현하는 데 필요한 설정 (프롬프트 본문은 별도 컬럼에 저장)"""
+        try:
+            mlx_version = importlib.metadata.version("mlx-whisper")
+        except importlib.metadata.PackageNotFoundError:
+            mlx_version = None
+        return {
+            "hf_repo": self.hf_repo,
+            "mlx_whisper_version": mlx_version,
+            "language": language,
+            "task": task,
+            **{k: v for k, v in DECODE_OPTIONS.items() if k != "verbose"},
+            "chunked": chunks is not None,
+            "chunk_count": len(chunks) if chunks is not None else 1,
+        }
 
     def get_info(self) -> ModelInfo:
         """모델 정보 반환"""

@@ -9,6 +9,11 @@
 
 ## [Unreleased]
 
+### 추가 (2026-12-14) - 전사 설정 DB 기록
+- `transcripts` 테이블에 `initial_prompt`(사용자 입력 원문), `decode_options`(JSON) 컬럼 추가
+  - `decode_options`: 모델 저장소, mlx-whisper 버전, 언어, Whisper 디코딩 옵션, 조각 전사 여부·개수, VAD 설정(파일 전체 전사면 `null`)
+- 기존 DB는 서버 시작 시 `init_db`가 빠진 컬럼을 `ALTER TABLE ADD COLUMN`으로 추가 (기존 행은 NULL, 데이터 보존)
+
 ### 변경 (2026-12-13) - ASR 설정 비교 실험 결과 적용
 근거: [`2026-12-13-asr-settings-experiment.md`](./2026-12-13-asr-settings-experiment.md) (CER 30.8% → 21.0%)
 - 기본 ASR 모델 `whisper-medium` → `whisper-large-v3-turbo`

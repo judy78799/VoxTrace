@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 from typing import Optional, List
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import torch
 import torchaudio
@@ -34,6 +34,7 @@ class VADResult:
     processed_duration: float    # 처리 후 길이 (초)
     silence_removed: float       # 제거된 무음 길이 (초)
     processing_time: float       # 처리 시간 (초)
+    params: dict = field(default_factory=dict)  # 감지 설정 (재현용)
 
 
 class VADModel(BaseModel):
@@ -293,6 +294,14 @@ class VADModel(BaseModel):
             processed_duration=speech_duration,
             silence_removed=original_duration - speech_duration,
             processing_time=time.time() - start_time,
+            params={
+                "threshold": threshold,
+                "min_speech_duration_ms": min_speech_duration_ms,
+                "min_silence_duration_ms": min_silence_duration_ms,
+                "max_chunk_s": max_chunk_s,
+                "merge_gap_s": merge_gap_s,
+                "pad_s": pad_s,
+            },
         )
 
     def get_info(self) -> ModelInfo:

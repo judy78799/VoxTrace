@@ -89,6 +89,10 @@ class Transcript(Base):
     diarization_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     enhancement_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
 
+    # Reproducibility: 사용자가 준 initial_prompt 원문과 실제 디코딩/VAD 설정
+    initial_prompt: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    decode_options: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+
     # Timing
     processing_time: Mapped[float] = mapped_column(Float, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)

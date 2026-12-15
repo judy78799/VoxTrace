@@ -7,6 +7,8 @@ Database Initialization
 import asyncio
 from pathlib import Path
 
+from sqlalchemy import text
+
 from app.db.base import engine, Base
 from app.db.models import (
     Project,
@@ -21,6 +23,29 @@ from app.db.models import (
     Evaluation,
     ModelBenchmark,
 )
+
+
+# create_all()은 기존 테이블에 컬럼을 추가하지 않으므로, 나중에 추가된
+# nullable 컬럼은 여기서 ALTER TABLE ADD COLUMN으로 보충한다 (기존 행은 NULL).
+ADDED_COLUMNS: dict[str, list[tuple[str, str]]] = {
+    "transcripts": [
+        ("initial_prompt", "TEXT"),    # 2026-12-14
+        ("decode_options", "JSON"),    # 2026-12-14
+    ],
+}
+
+
+def _add_missing_columns(conn) -> list[str]:
+    added = []
+    for table, columns in ADDED_COLUMNS.items():
+        existing = {row[1] for row in conn.execute(text(f"PRAGMA table_info({table})"))}
+        if not existing:
+            continue  # 테이블이 없으면 create_all이 새 스키마로 만든다
+        for name, col_type in columns:
+            if name not in existing:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {col_type}"))
+                added.append(f"{table}.{name}")
+    return added
 
 
 async def init_db():
@@ -54,7 +79,10 @@ async def init_db():
     async with engine.begin() as conn:
         # 존재하지 않는 테이블만 생성 (기존 데이터 보존)
         await conn.run_sync(Base.metadata.create_all)
+        added = await conn.run_sync(_add_missing_columns)
 
+    if added:
+        print(f"🔧 컬럼 추가: {', '.join(added)}")
     print("\n✅ 데이터베이스 준비 완료! (기존 데이터 보존됨)")
     print(f"   SQLite DB: {db_dir / 'voxtrace.db'}")
     print("\n확인된 테이블:")

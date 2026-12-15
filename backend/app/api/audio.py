@@ -325,6 +325,8 @@ async def transcribe_audio(
         model_version=asr_model.model_name,
         language=request.language,
         diarization_enabled=request.enable_diarization,
+        initial_prompt=(request.initial_prompt or "").strip() or None,
+        decode_options=build_decode_options(asr_result, vad_result),
         enhancement_enabled=request.enable_enhancement,
         processing_time=asr_result.processing_time,
         created_at=datetime.now(),
@@ -439,6 +441,15 @@ async def transcribe_audio(
         signal_analysis=signal_analysis_result,
         rtf=rtf,
     )
+
+
+def build_decode_options(asr_result, vad_result) -> dict:
+    """DB transcripts.decode_options: 전사 재현에 필요한 ASR 디코딩 + VAD 설정"""
+    return {
+        **asr_result.decode_config,
+        # VAD를 쓰지 않았거나 실패해 파일 전체를 전사했으면 None
+        "vad": vad_result.params if vad_result is not None and asr_result.decode_config.get("chunked") else None,
+    }
 
 
 @router.get("/transcribe/stream")
@@ -631,6 +642,8 @@ async def transcribe_audio_stream(
                 model_version=asr_model.model_name,
                 language=language,
                 diarization_enabled=enable_diarization,
+                initial_prompt=(initial_prompt or "").strip() or None,
+                decode_options=build_decode_options(asr_result, vad_result),
                 enhancement_enabled=enable_enhancement,
                 processing_time=asr_result.processing_time,
                 created_at=datetime.now(),
