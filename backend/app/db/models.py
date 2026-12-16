@@ -122,6 +122,32 @@ class TranscriptSegment(Base):
     # Segment order
     segment_index: Mapped[int] = mapped_column(Integer, nullable=False)
 
+    # 근거 데이터 (오류 분석용, 2026-12-15 추가)
+    words: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)  # [{word, start, end, probability}]
+    compression_ratio: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+
+
+class ReferenceText(Base):
+    """사람이 받아 적은 정답 텍스트 (오디오 파일당 하나, 오류 분석용)"""
+
+    __tablename__ = "reference_texts"
+
+    audio_file_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+
+class SegmentErrorTag(Base):
+    """Worst-K 정성 분석에서 연구자가 붙인 오류 유형 (세그먼트당 하나)"""
+
+    __tablename__ = "segment_error_tags"
+
+    segment_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    transcript_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    category: Mapped[str] = mapped_column(String(30), nullable=False)  # acoustic, hallucination, oov, particle, other
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
 
 class TranscriptEdit(Base):
     """Edit history for transcript segments - full audit trail"""

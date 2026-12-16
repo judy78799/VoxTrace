@@ -353,6 +353,8 @@ async def transcribe_audio(
             edited_text=None,
             is_edited=False,
             segment_index=idx,
+            words=seg.words or None,
+            compression_ratio=seg.compression_ratio,
         )
         db.add(db_segment)
 
@@ -696,6 +698,8 @@ async def transcribe_audio_stream(
                     edited_text=None,
                     is_edited=False,
                     segment_index=idx,
+                    words=seg.words or None,
+                    compression_ratio=seg.compression_ratio,
                 )
                 db.add(db_segment)
 

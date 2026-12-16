@@ -9,6 +9,27 @@
 
 ## [Unreleased]
 
+### 추가 (2026-12-16) - 전사 화면 정렬
+- 전사 탭에 정렬 드롭다운 추가: 시간 순서(기본), 신뢰도 낮은 순, 70% 미만 단어 많은 순
+  - 환각 의심 구간은 맨 앞, 수정한 구간은 맨 뒤. 구간마다 평균 신뢰도와 70% 미만 단어 수 표시
+  - 화면 순서만 바뀌고 내보내기는 항상 시간 순서
+
+### 추가 (2026-12-15) - 오류 분석 탭과 실험노트 틀
+- 워크스페이스에 [오류 분석] 탭 추가 (전사 탭과 플레이어·좌측 패널 공유)
+  - 정답 텍스트 저장 (오디오 파일당 하나, 화자 라벨·괄호 메모·자모 표기 자동 제거)
+  - 핵심 숫자: CER, sWER, 구간 사이 누락, 신뢰도 70% 미만 단어의 실제 오류율, 태그 수
+  - ① 오디오 프로파일: 파일 SNR·잡음 바닥·전사 구간 비율·클리핑·잔향, 구간별 SNR·고주파(4kHz+) 분포, 대역 에너지, 스펙트로그램
+  - ② 조건별 오류(Slice): SNR·음량·고주파·구간 길이·말 속도·앞 무음 길이별 CER(정답 없으면 저신뢰 단어 비율), 신뢰도 보정 차트
+  - ③ Worst-K: 오류 큰 구간부터 AI/정답 대조, 틀린 단어 강조, 오류 유형 태그(음향적 혼동·환각·고유명사·조사·기타)와 메모, 유형 분포, 구간 사이 누락 목록
+  - ④ 분석 요약을 Markdown으로 복사 (숫자만, 파일명·문장 제외)
+- 백엔드
+  - `transcript_segments`에 `words`(JSON), `compression_ratio` 컬럼 추가 (기존 DB는 시작 시 자동 추가)
+  - 새 테이블 `reference_texts`, `segment_error_tags`
+  - `GET /api/analysis/transcripts/{id}`, `GET·PUT·DELETE /api/analysis/reference/{file_id}`, `PUT·DELETE /api/analysis/tags/{segment_id}`
+  - `app/evaluation/error_analysis.py`: 정답을 전사 구간에 문자 단위로 정렬 (구간별 S/D/I, 단어 오류, 구간 사이 누락), 구간별 SNR·음량·고주파 비율
+  - 정답 정리 함수를 `metrics.clean_reference()`로 옮겨 벤치마크와 공유
+- 문서: [`2026-12-15-experiment-note-template.md`](./2026-12-15-experiment-note-template.md)
+
 ### 변경 (2026-12-15) - 프론트엔드 워크스페이스 리디자인
 - 다크 테마(Slate-950 + 인디고/바이올렛)로 전면 교체, 개발용 Phase 안내 박스와 System Status 표 제거
   - 엔진 상태는 상단 오른쪽 상태 점과 툴팁으로 축소. `/api/health`가 실제 모델 로드 상태를 반환

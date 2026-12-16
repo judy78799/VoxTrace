@@ -30,6 +30,23 @@ def normalize_korean_text(text: str) -> str:
     return text
 
 
+SPEAKER_LABEL = re.compile(r"^[^:\n]{1,20}:\s*", re.MULTILINE)
+TRANSCRIBER_NOTE = re.compile(r"\([^)\n]*\)")
+JAMO_ONLY = re.compile(r"[ㄱ-ㆎ\u0300-\u036f]+")
+
+
+def clean_reference(text: str) -> str:
+    """
+    정답 텍스트에서 발화가 아닌 전사자 표기를 지운다.
+    - 줄 앞 화자 라벨 ("홍길동: ")
+    - 괄호 메모 ("(긴 침묵)", "(월요일)" 같은 보충 설명)
+    - 자모만으로 된 웃음/감탄 표기와 결합 부호 ("ㅎㅎ")
+    """
+    text = SPEAKER_LABEL.sub("", text)
+    text = TRANSCRIBER_NOTE.sub(" ", text)
+    return JAMO_ONLY.sub(" ", text)
+
+
 def normalize_for_cer(text: str) -> str:
     """
     CER 계산용 정규화: 공백과 문장부호를 모두 제거한다.

@@ -1,0 +1,96 @@
+/** 오류 분석 API 타입 (backend/app/schemas/analysis.py와 같은 계약) */
+
+export type ErrorCategory = 'acoustic' | 'hallucination' | 'oov' | 'particle' | 'other'
+
+export interface ErrorTag {
+  segment_id: string
+  category: ErrorCategory
+  note?: string | null
+  updated_at: string
+}
+
+export interface WordAnalysis {
+  word: string
+  start: number
+  end: number
+  probability: number
+  is_error: boolean | null
+}
+
+export interface SegmentAnalysis {
+  id: string
+  index: number
+  start: number
+  end: number
+  duration: number
+  text: string
+  is_edited: boolean
+  chars: number
+  chars_per_sec: number | null
+  gap_before: number
+  word_confidence: number | null
+  min_word_confidence: number | null
+  low_words: number
+  risk_words: number
+  n_words: number
+  compression_ratio: number | null
+  is_suspicious: boolean
+  flags: string[]
+  snr_db: number | null
+  level_dbfs: number | null
+  hf_ratio: number | null
+  reference_text: string | null
+  substitutions: number | null
+  deletions: number | null
+  insertions: number | null
+  ref_chars: number | null
+  errors: number | null
+  cer: number | null
+  words: WordAnalysis[]
+  tag: ErrorTag | null
+}
+
+export interface MissedGap {
+  after_index: number
+  start: number
+  end: number
+  reference_text: string
+  chars: number
+}
+
+export interface OverallMetrics {
+  cer: number
+  swer: number
+  substitutions: number
+  deletions: number
+  insertions: number
+  ref_chars: number
+  missed_chars: number
+}
+
+export interface FileProfile {
+  duration: number
+  speech_ratio: number | null
+  noise_floor_dbfs: number | null
+  snr_db: number | null
+  quality_score: number | null
+  low_freq_energy: number | null
+  mid_freq_energy: number | null
+  high_freq_energy: number | null
+  clipping_ratio: number | null
+  reverberation_level: string | null
+  noise_level: string | null
+}
+
+export interface TranscriptAnalysis {
+  transcript_id: string
+  file_id: string
+  filename: string
+  model_version: string
+  has_reference: boolean
+  reference_updated_at: string | null
+  overall: OverallMetrics | null
+  profile: FileProfile
+  segments: SegmentAnalysis[]
+  missed_gaps: MissedGap[]
+}

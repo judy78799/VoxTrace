@@ -7,8 +7,9 @@ import { api } from '../../services/api'
 import type { TranscriptionResult } from '../../types'
 import { downloadExport, type ExportFormat } from '../../utils/export'
 import { formatTime } from '../../utils/format'
-import { isEdited, reviewRegions, type Edits } from '../../utils/quality'
+import { isEdited, reviewRegions, type Edits, type SortMode } from '../../utils/quality'
 import { StatusDot } from '../StatusDot'
+import { AnalysisView } from './AnalysisView'
 import { Inspector } from './Inspector'
 import { PlayerBar } from './PlayerBar'
 import { TranscriptEditor } from './TranscriptEditor'
@@ -29,6 +30,8 @@ export function Workspace({ result, onNewFile }: WorkspaceProps) {
   const [playing, setPlaying] = useState(false)
   const [variant, setVariant] = useState<Variant>('original')
   const [showFiltered, setShowFiltered] = useState(false)
+  const [sortMode, setSortMode] = useState<SortMode>('time')
+  const [tab, setTab] = useState<'transcript' | 'analysis'>('transcript')
 
   const segments = result.segments
   const regions = useMemo(() => reviewRegions(segments, edits), [segments, edits])
@@ -84,6 +87,18 @@ export function Workspace({ result, onNewFile }: WorkspaceProps) {
       <header className="ws-header">
         <div className="brand">VoxTrace</div>
         <div className="ws-title" title={result.filename}>{result.filename ?? result.file_id}</div>
+        <nav className="ws-tabs" role="tablist">
+          <button role="tab" aria-selected={tab === 'transcript'} className={tab === 'transcript' ? 'on' : ''} onClick={() => setTab('transcript')}>전사</button>
+          <button
+            role="tab"
+            aria-selected={tab === 'analysis'}
+            className={tab === 'analysis' ? 'on' : ''}
+            disabled={!result.transcript_id}
+            onClick={() => setTab('analysis')}
+          >
+            오류 분석
+          </button>
+        </nav>
         <div className="ws-header-actions">
           <VariantSwitch
             variant={variant}
@@ -142,6 +157,20 @@ export function Workspace({ result, onNewFile }: WorkspaceProps) {
         </section>
       </aside>
 
+      {tab === 'analysis' && result.transcript_id ? (
+        <main className="ws-analysis pane">
+          <AnalysisView
+            transcriptId={result.transcript_id}
+            fileId={result.file_id}
+            spectrogram={result.signal_analysis?.spectrogram_base64}
+            onJump={(index, time) => {
+              if (index !== null) setSelected(index)
+              seek(time)
+            }}
+          />
+        </main>
+      ) : (
+      <>
       <main className="ws-center pane">
         <TranscriptEditor
           segments={segments}
@@ -151,6 +180,8 @@ export function Workspace({ result, onNewFile }: WorkspaceProps) {
           playing={playing}
           showFiltered={showFiltered}
           onShowFilteredChange={setShowFiltered}
+          sortMode={sortMode}
+          onSortModeChange={setSortMode}
           onSelect={(i) => setSelected(i)}
           onSeek={seek}
           onSave={saveEdit}
@@ -165,6 +196,8 @@ export function Workspace({ result, onNewFile }: WorkspaceProps) {
           onJump={(index, time) => { setSelected(index); seek(time) }}
         />
       </aside>
+      </>
+      )}
 
       <PlayerBar
         audioRef={audioRef}

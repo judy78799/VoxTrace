@@ -17,6 +17,8 @@ from app.db.models import (
     Transcript,
     TranscriptSegment,
     TranscriptEdit,
+    ReferenceText,
+    SegmentErrorTag,
     AudioQualityAnalysis,
     EvaluationDataset,
     ExperimentConfig,
@@ -31,6 +33,10 @@ ADDED_COLUMNS: dict[str, list[tuple[str, str]]] = {
     "transcripts": [
         ("initial_prompt", "TEXT"),    # 2026-12-14
         ("decode_options", "JSON"),    # 2026-12-14
+    ],
+    "transcript_segments": [
+        ("words", "JSON"),             # 2026-12-15
+        ("compression_ratio", "FLOAT"),  # 2026-12-15
     ],
 }
 

@@ -125,3 +125,45 @@ export function reviewRegions(segments: TranscriptionSegment[], edits: Edits) {
       level: (seg.is_suspicious ? 'risk' : 'warn') as 'risk' | 'warn',
     }))
 }
+
+export type SortMode = 'time' | 'confidence' | 'lowWords'
+
+export const SORT_OPTIONS: { value: SortMode; label: string; hint: string }[] = [
+  { value: 'time', label: '시간 순서', hint: '녹음 순서대로' },
+  { value: 'confidence', label: '신뢰도 낮은 순', hint: '환각 의심 구간을 맨 앞에 두고, 평균 단어 신뢰도가 낮은 구간부터' },
+  { value: 'lowWords', label: '70% 미만 단어 많은 순', hint: '환각 의심 구간을 맨 앞에 두고, 신뢰도 70% 미만 단어가 많은 구간부터' },
+]
+
+export function meanWordConfidence(seg: TranscriptionSegment): number | null {
+  const words = seg.words
+  return words?.length ? words.reduce((a, w) => a + w.probability, 0) / words.length : null
+}
+
+export function lowWordCount(seg: TranscriptionSegment): number {
+  return seg.words?.filter((w) => w.probability < WORD_WARN).length ?? 0
+}
+
+/**
+ * 들어볼 순서대로 정렬한 세그먼트 번호 목록 (원래 배열은 그대로 둔다).
+ * 시간 순서가 아니면 이미 수정한 구간과 단어 신뢰도가 없는 구간은 뒤로 보낸다.
+ */
+export function sortedIndices(segments: TranscriptionSegment[], edits: Edits, mode: SortMode): number[] {
+  const indices = segments.map((_, i) => i)
+  if (mode === 'time') return indices
+  const group = (s: TranscriptionSegment) => {
+    if (isEdited(s, edits)) return 3
+    if (s.is_suspicious) return 0
+    return s.words?.length ? 1 : 2
+  }
+  return indices.sort((a, b) => {
+    const x = segments[a]
+    const y = segments[b]
+    const byGroup = group(x) - group(y)
+    if (byGroup) return byGroup
+    if (mode === 'lowWords') {
+      const byCount = lowWordCount(y) - lowWordCount(x)
+      if (byCount) return byCount
+    }
+    return (meanWordConfidence(x) ?? 1) - (meanWordConfidence(y) ?? 1) || a - b
+  })
+}

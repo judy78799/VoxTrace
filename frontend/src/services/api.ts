@@ -10,8 +10,19 @@ import type {
   HealthStatus,
   SegmentEditResponse,
 } from '../types'
+import type { ErrorCategory, ErrorTag, TranscriptAnalysis } from '../types/analysis'
 
 const API_BASE = '/api'
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init)
+  if (!res.ok) {
+    const body = await res.json().catch(() => null)
+    const detail = body?.detail
+    throw new Error(typeof detail === 'string' ? detail : `요청 실패 (${res.status})`)
+  }
+  return res.json()
+}
 
 export const api = {
   // Health check
@@ -80,6 +91,38 @@ export const api = {
       }),
     })
     return res.json()
+  },
+
+  // Error analysis
+  async getAnalysis(transcriptId: string): Promise<TranscriptAnalysis> {
+    return request(`${API_BASE}/analysis/transcripts/${transcriptId}`)
+  },
+
+  async getReference(fileId: string): Promise<{ text: string; updated_at: string } | null> {
+    const res = await fetch(`${API_BASE}/analysis/reference/${fileId}`)
+    if (res.status === 404) return null
+    if (!res.ok) throw new Error(`정답 텍스트를 불러오지 못했습니다 (${res.status})`)
+    return res.json()
+  },
+
+  async putReference(fileId: string, text: string): Promise<{ text: string; updated_at: string }> {
+    return request(`${API_BASE}/analysis/reference/${fileId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    })
+  },
+
+  async putTag(segmentId: string, category: ErrorCategory, note?: string | null): Promise<ErrorTag> {
+    return request(`${API_BASE}/analysis/tags/${segmentId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ category, note: note ?? null }),
+    })
+  },
+
+  async deleteTag(segmentId: string): Promise<void> {
+    await request(`${API_BASE}/analysis/tags/${segmentId}`, { method: 'DELETE' })
   },
 
   // Project operations

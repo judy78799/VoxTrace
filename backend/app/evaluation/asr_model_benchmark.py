@@ -89,11 +89,6 @@ def is_excluded(flags: List[str]) -> bool:
 # 지표
 # ---------------------------------------------------------------------------
 
-SPEAKER_LABEL = re.compile(r"^[^:\n]{1,20}:\s*", re.MULTILINE)
-TRANSCRIBER_NOTE = re.compile(r"\([^)\n]*\)")
-JAMO_ONLY = re.compile(r"[ㄱ-ㆎ̀-ͯ]+")
-
-
 def load_reference(path: str) -> str:
     """
     정답 텍스트 로딩. 발화가 아닌 전사자 표기는 제거한다 (원본 파일은 수정하지 않음).
@@ -101,10 +96,9 @@ def load_reference(path: str) -> str:
     - 괄호 메모 ("(긴 침묵)", "(말 잘못나옴 …)", "(월요일)" 같은 보충 설명)
     - 자모만으로 된 웃음/감탄 표기와 결합 부호 ("ㅎㅎ", "ㅎ̌̈")
     """
-    text = Path(path).read_text(encoding="utf-8")
-    text = SPEAKER_LABEL.sub("", text)
-    text = TRANSCRIBER_NOTE.sub(" ", text)
-    return JAMO_ONLY.sub(" ", text)
+    from app.evaluation.metrics import clean_reference
+
+    return clean_reference(Path(path).read_text(encoding="utf-8"))
 
 
 def compute_cer(reference: str, hypothesis: str) -> Dict[str, Any]:
