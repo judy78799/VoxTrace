@@ -98,3 +98,22 @@ class ReviewState(BaseModel):
 
 class ReferenceFromReviewIn(BaseModel):
     overwrite: bool = False
+
+
+class TranscriptSummary(BaseModel):
+    """저장된 전사 목록의 한 줄"""
+
+    transcript_id: str
+    file_id: str
+    filename: str
+    created_at: datetime
+    duration: Optional[float]
+    model_version: str
+    segment_count: int
+    edited_count: int
+    added_count: int
+    review_done: int
+    review_total: int
+    cer: Optional[float] = None  # AI 원문 기준, 정답이 없으면 None
+    has_word_confidence: bool  # 2026-12-15 이전 전사는 단어 확률이 저장되지 않았다
+    audio_available: bool

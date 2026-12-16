@@ -32,8 +32,9 @@ export interface TranscriptionSegment {
   start: number
   end: number
   text: string
+  edited_text?: string | null  // 저장된 사용자 수정본. 빈 문자열 = 말소리 없음
   speaker?: string
-  confidence?: number
+  confidence?: number | null
   quality_flags?: QualityFlag[]
   is_suspicious?: boolean
   is_filtered?: boolean
@@ -45,7 +46,7 @@ export interface TranscriptionSegment {
 export interface VADAnalysis {
   enabled: boolean
   original_duration?: number
-  processed_duration?: number
+  processed_duration?: number | null
   silence_removed?: number
   speech_segments_count?: number
 }
@@ -91,8 +92,28 @@ export interface TranscriptionResult {
   audio_quality?: AudioQualityMetrics
   signal_analysis?: SignalAnalysis
   rtf?: number  // Real-Time Factor
-  initial_prompt_used?: boolean
+  initial_prompt_used?: boolean | null  // null = 기록 없음 (예전 전사)
+  enhancement_requested?: boolean
   enhanced_audio_available?: boolean
+  audio_available?: boolean
+}
+
+/** 저장된 전사 목록의 한 줄 */
+export interface TranscriptSummary {
+  transcript_id: string
+  file_id: string
+  filename: string
+  created_at: string
+  duration: number | null
+  model_version: string
+  segment_count: number
+  edited_count: number
+  added_count: number
+  review_done: number
+  review_total: number
+  cer: number | null
+  has_word_confidence: boolean
+  audio_available: boolean
 }
 
 export interface SegmentEditResponse {

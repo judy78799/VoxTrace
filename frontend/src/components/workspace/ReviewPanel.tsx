@@ -6,13 +6,14 @@ import type { ReviewState } from '../../types/review'
 interface ReviewPanelProps {
   review: ReviewState | null
   error: string | null
+  audioAvailable: boolean
   segmentCount: number
   editedCount: number
   onNext: () => void
   onMakeReference: (overwrite: boolean) => Promise<void>
 }
 
-export function ReviewPanel({ review, error, segmentCount, editedCount, onNext, onMakeReference }: ReviewPanelProps) {
+export function ReviewPanel({ review, error, audioAvailable, segmentCount, editedCount, onNext, onMakeReference }: ReviewPanelProps) {
   const [confirming, setConfirming] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -35,6 +36,15 @@ export function ReviewPanel({ review, error, segmentCount, editedCount, onNext, 
       <section className="pane-section">
         <h2 className="pane-title">검수 진행</h2>
         <p className="muted small">{error ?? '불러오는 중…'}</p>
+      </section>
+    )
+  }
+
+  if (!audioAvailable) {
+    return (
+      <section className="pane-section">
+        <h2 className="pane-title">검수 진행</h2>
+        <p className="muted small">원본 녹음 파일이 없어 들으면서 검수할 수 없습니다. 글을 읽고 고치거나 내보낼 수는 있습니다.</p>
       </section>
     )
   }

@@ -13,7 +13,7 @@ import type { TranscriptionSegment } from '../../types'
 import type { ReviewGap, ReviewState, Utterance, UtteranceInput } from '../../types/review'
 import { formatTime } from '../../utils/format'
 import {
-  displayText, isEdited, lowWordCount, meanWordConfidence, sortedIndices, SORT_OPTIONS, wordLevel,
+  displayText, hasWordConfidence, isEdited, lowWordCount, meanWordConfidence, sortedIndices, SORT_OPTIONS, wordLevel,
   type Edits, type Reviewed, type SortMode,
 } from '../../utils/quality'
 import { UtteranceForm } from './UtteranceForm'
@@ -55,6 +55,7 @@ export function TranscriptEditor({
   const filteredCount = segments.filter((s) => s.is_filtered).length
   const listRef = useRef<HTMLDivElement>(null)
 
+  const sortable = useMemo(() => hasWordConfidence(segments), [segments])
   const sorted = sortMode !== 'time'
   const order = useMemo(
     () => sortedIndices(segments, edits, sortMode, reviewed), [segments, edits, sortMode, reviewed],
@@ -151,7 +152,8 @@ export function TranscriptEditor({
           <span className="muted">정렬</span>
           <select
             value={sortMode}
-            title={SORT_OPTIONS.find((o) => o.value === sortMode)?.hint}
+            disabled={!sortable}
+            title={!sortable ? '단어 신뢰도가 저장되지 않은 전사라 정렬할 수 없습니다' : SORT_OPTIONS.find((o) => o.value === sortMode)?.hint}
             onChange={(e) => {
               onSortModeChange(e.target.value as SortMode)
               e.target.blur()  // 이어서 단축키를 쓸 수 있게

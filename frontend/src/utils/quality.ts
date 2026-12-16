@@ -93,6 +93,18 @@ export function reviewItems(segments: TranscriptionSegment[], edits: Edits, revi
   return items.sort((a, b) => a.time - b.time)
 }
 
+/** 단어 신뢰도가 저장된 전사인지 (2026-12-15 이전 전사는 없다) */
+export function hasWordConfidence(segments: TranscriptionSegment[]): boolean {
+  return segments.some((s) => !!s.words?.length)
+}
+
+/** DB에 저장돼 있던 사용자 수정 */
+export function savedEdits(segments: TranscriptionSegment[]): Edits {
+  return Object.fromEntries(
+    segments.filter((s) => s.id && s.edited_text != null).map((s) => [s.id!, s.edited_text!]),
+  )
+}
+
 export interface QualitySummary {
   avgWordConfidence: number | null
   warnWords: number
@@ -116,12 +128,12 @@ export function summarize(result: TranscriptionResult, edits: Edits): QualitySum
     warnWords: words.filter((w) => wordLevel(w.probability) === 'warn').length,
     riskWords: words.filter((w) => wordLevel(w.probability) === 'risk').length,
     suspiciousSegments: pending.filter((s) => s.is_suspicious).length,
-    speechRatio: vad?.enabled && vad.original_duration && vad.processed_duration !== undefined
+    speechRatio: vad?.enabled && vad.original_duration && vad.processed_duration != null
       ? vad.processed_duration / vad.original_duration
       : null,
     snrDb: result.signal_analysis?.snr_db ?? null,
     qualityScore: result.signal_analysis?.quality_score ?? null,
-    enhancementApplied: !!result.enhanced_audio_available,
+    enhancementApplied: !!(result.enhanced_audio_available || result.enhancement_requested),
     editedSegments: result.segments.filter((s) => isEdited(s, edits)).length,
   }
 }

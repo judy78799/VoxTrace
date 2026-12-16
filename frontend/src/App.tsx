@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import './App.css'
+import { LibraryPanel } from './components/LibraryPanel'
 import { ProcessingView } from './components/ProcessingView'
 import { StatusDot } from './components/StatusDot'
 import { UploadPanel, type TranscribeOptions } from './components/UploadPanel'
 import { Workspace } from './components/workspace/Workspace'
 import { api } from './services/api'
 import type { AudioUploadResponse, TranscriptionResult } from './types'
+
+/** 주소의 #/t/<전사 id>: 새로고침이나 뒤로 가기로도 같은 전사가 열린다 */
+const idFromHash = () => window.location.hash.match(/^#\/t\/([\w-]+)$/)?.[1] ?? null
 
 type Phase = 'upload' | 'processing' | 'workspace'
 
@@ -20,7 +24,50 @@ function App() {
   const [result, setResult] = useState<TranscriptionResult | null>(null)
   const sourceRef = useRef<EventSource | null>(null)
 
+  const [opening, setOpening] = useState<string | null>(idFromHash)
+  const [openError, setOpenError] = useState<string | null>(null)
+  const openIdRef = useRef<string | null>(null)  // 지금 열려 있거나 여는 중인 전사
+
   useEffect(() => () => sourceRef.current?.close(), [])
+
+  const goHome = useCallback(() => {
+    sourceRef.current?.close()
+    openIdRef.current = null
+    setPhase('upload')
+    setResult(null)
+    setUploaded(null)
+    setError(null)
+    setOpening(null)
+  }, [])
+
+  // 주소가 바뀌면 그 전사를 열고, 비면 처음 화면으로 간다
+  useEffect(() => {
+    const sync = async () => {
+      const id = idFromHash()
+      if (id === openIdRef.current) return
+      if (!id) { goHome(); return }
+      sourceRef.current?.close()
+      openIdRef.current = id
+      setOpening(id)
+      setOpenError(null)
+      try {
+        const saved = await api.getTranscriptResult(id)
+        if (openIdRef.current !== id) return  // 그사이 다른 곳으로 이동
+        setResult(saved)
+        setPhase('workspace')
+      } catch (e) {
+        if (openIdRef.current !== id) return
+        goHome()
+        window.history.replaceState(null, '', window.location.pathname)
+        setOpenError(e instanceof Error ? e.message : '전사를 열지 못했습니다')
+      } finally {
+        setOpening((cur) => (cur === id ? null : cur))
+      }
+    }
+    void sync()
+    window.addEventListener('hashchange', sync)
+    return () => window.removeEventListener('hashchange', sync)
+  }, [goHome])
 
   const transcribe = useCallback((file: AudioUploadResponse, opts: TranscribeOptions) => {
     sourceRef.current?.close()
@@ -61,6 +108,10 @@ function App() {
         finished = true
         source.close()
         setResult(data.result)
+        if (data.result.transcript_id) {
+          openIdRef.current = data.result.transcript_id  // 이미 받은 결과라 다시 불러오지 않는다
+          window.location.hash = `/t/${data.result.transcript_id}`
+        }
         setPhase('workspace')
       }
     }
@@ -86,15 +137,13 @@ function App() {
   }
 
   const reset = () => {
-    sourceRef.current?.close()
-    setPhase('upload')
-    setResult(null)
-    setUploaded(null)
-    setError(null)
+    goHome()
+    setOpenError(null)
+    if (window.location.hash) window.history.pushState(null, '', window.location.pathname)
   }
 
   if (phase === 'workspace' && result) {
-    return <Workspace result={result} onNewFile={reset} />
+    return <Workspace key={result.transcript_id ?? result.file_id} result={result} onHome={reset} />
   }
 
   return (
@@ -113,7 +162,10 @@ function App() {
           onCancel={reset}
         />
       ) : (
-        <UploadPanel busy={uploading} error={error} onStart={start} />
+        <div className="home">
+          <UploadPanel busy={uploading} error={error} onStart={start} />
+          <LibraryPanel opening={opening} error={openError} onOpen={(id) => { window.location.hash = `/t/${id}` }} />
+        </div>
       )}
     </div>
   )

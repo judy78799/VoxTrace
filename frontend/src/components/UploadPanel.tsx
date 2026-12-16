@@ -53,97 +53,95 @@ export function UploadPanel({ busy, error, onStart }: UploadPanelProps) {
   const shownError = localError ?? error
 
   return (
-    <div className="upload-screen">
-      <div className="upload-card">
-        <div className="upload-heading">
-          <h1>새 전사</h1>
-          <p>잡음이 많거나 작게 녹음된 음성도 신뢰도와 함께 받아 적습니다.</p>
-        </div>
-
-        <div
-          className={`dropzone ${dragging ? 'dragging' : ''} ${file ? 'has-file' : ''}`}
-          onClick={() => inputRef.current?.click()}
-          onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={(e) => { e.preventDefault(); setDragging(false); pick(e.dataTransfer.files[0]) }}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') inputRef.current?.click() }}
-        >
-          {file ? (
-            <div className="dropzone-file">
-              <WaveIcon />
-              <div>
-                <div className="dropzone-file-name">{file.name}</div>
-                <div className="dropzone-file-meta">{formatFileSize(file.size)} · 다른 파일을 고르려면 클릭</div>
-              </div>
-            </div>
-          ) : (
-            <>
-              <WaveIcon />
-              <div className="dropzone-title">오디오 파일을 끌어다 놓거나 클릭해서 고르세요</div>
-              <div className="dropzone-hint">WAV · AIFF · MP3 · M4A · FLAC, 최대 500MB</div>
-            </>
-          )}
-        </div>
-        <input
-          ref={inputRef}
-          type="file"
-          accept="audio/*,.aif,.aiff"
-          hidden
-          onChange={(e) => pick(e.target.files?.[0])}
-        />
-
-        <label className="field">
-          <span className="field-label">참석자 이름 · 전문 용어 <em>선택</em></span>
-          <textarea
-            value={options.initialPrompt}
-            onChange={(e) => set('initialPrompt', e.target.value)}
-            maxLength={1000}
-            rows={2}
-            placeholder="예: 회의록. 홍길동 선임, 김철수 책임. 연차, 결재, 정산"
-          />
-          <span className="field-hint">
-            인식률을 높여 주지만, 소리가 거의 없는 구간에 이 문구가 그대로 나올 수 있습니다. 그런 구간은 낮은 신뢰도로 표시됩니다.
-          </span>
-        </label>
-
-        <button className="link-button" onClick={() => setShowAdvanced((v) => !v)} aria-expanded={showAdvanced}>
-          {showAdvanced ? '▾' : '▸'} 고급 설정
-        </button>
-        {showAdvanced && (
-          <div className="advanced">
-            <Toggle
-              checked={options.enableVad}
-              onChange={(v) => set('enableVad', v)}
-              title="발화 구간별로 나눠 전사"
-              hint="끄면 파일 전체를 한 번에 전사합니다. 같은 말이 반복되는 오류가 생기기 쉽습니다."
-            />
-            <Toggle
-              checked={options.enableEnhancement}
-              onChange={(v) => set('enableEnhancement', v)}
-              title="배경 잡음 제거"
-              hint="별도 파일로 만들어 인식에 쓰고, 결과 화면에서 원본과 바꿔 들어 볼 수 있습니다. 원본은 바뀌지 않습니다."
-            />
-            <Toggle
-              checked={options.enableAutoFilter}
-              onChange={(v) => set('enableAutoFilter', v)}
-              title="환각 의심 구간 숨기기"
-              hint="지우지 않고 접어 둡니다. 결과 화면에서 다시 펼칠 수 있습니다."
-            />
-          </div>
-        )}
-
-        {shownError && <div className="alert alert-error">{shownError}</div>}
-
-        <button
-          className="btn btn-primary btn-block"
-          disabled={!file || busy}
-          onClick={() => file && onStart(file, options)}
-        >
-          {busy ? '업로드 중…' : '전사 시작'}
-        </button>
+    <div className="upload-card">
+      <div className="upload-heading">
+        <h1>새 전사</h1>
+        <p>잡음이 많거나 작게 녹음된 음성도 신뢰도와 함께 받아 적습니다.</p>
       </div>
+
+      <div
+        className={`dropzone ${dragging ? 'dragging' : ''} ${file ? 'has-file' : ''}`}
+        onClick={() => inputRef.current?.click()}
+        onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => { e.preventDefault(); setDragging(false); pick(e.dataTransfer.files[0]) }}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') inputRef.current?.click() }}
+      >
+        {file ? (
+          <div className="dropzone-file">
+            <WaveIcon />
+            <div>
+              <div className="dropzone-file-name">{file.name}</div>
+              <div className="dropzone-file-meta">{formatFileSize(file.size)} · 다른 파일을 고르려면 클릭</div>
+            </div>
+          </div>
+        ) : (
+          <>
+            <WaveIcon />
+            <div className="dropzone-title">오디오 파일을 끌어다 놓거나 클릭해서 고르세요</div>
+            <div className="dropzone-hint">WAV · AIFF · MP3 · M4A · FLAC, 최대 500MB</div>
+          </>
+        )}
+      </div>
+      <input
+        ref={inputRef}
+        type="file"
+        accept="audio/*,.aif,.aiff"
+        hidden
+        onChange={(e) => pick(e.target.files?.[0])}
+      />
+
+      <label className="field">
+        <span className="field-label">참석자 이름 · 전문 용어 <em>선택</em></span>
+        <textarea
+          value={options.initialPrompt}
+          onChange={(e) => set('initialPrompt', e.target.value)}
+          maxLength={1000}
+          rows={2}
+          placeholder="예: 회의록. 홍길동 선임, 김철수 책임. 연차, 결재, 정산"
+        />
+        <span className="field-hint">
+          인식률을 높여 주지만, 소리가 거의 없는 구간에 이 문구가 그대로 나올 수 있습니다. 그런 구간은 낮은 신뢰도로 표시됩니다.
+        </span>
+      </label>
+
+      <button className="link-button" onClick={() => setShowAdvanced((v) => !v)} aria-expanded={showAdvanced}>
+        {showAdvanced ? '▾' : '▸'} 고급 설정
+      </button>
+      {showAdvanced && (
+        <div className="advanced">
+          <Toggle
+            checked={options.enableVad}
+            onChange={(v) => set('enableVad', v)}
+            title="발화 구간별로 나눠 전사"
+            hint="끄면 파일 전체를 한 번에 전사합니다. 같은 말이 반복되는 오류가 생기기 쉽습니다."
+          />
+          <Toggle
+            checked={options.enableEnhancement}
+            onChange={(v) => set('enableEnhancement', v)}
+            title="배경 잡음 제거"
+            hint="별도 파일로 만들어 인식에 쓰고, 결과 화면에서 원본과 바꿔 들어 볼 수 있습니다. 원본은 바뀌지 않습니다."
+          />
+          <Toggle
+            checked={options.enableAutoFilter}
+            onChange={(v) => set('enableAutoFilter', v)}
+            title="환각 의심 구간 숨기기"
+            hint="지우지 않고 접어 둡니다. 결과 화면에서 다시 펼칠 수 있습니다."
+          />
+        </div>
+      )}
+
+      {shownError && <div className="alert alert-error">{shownError}</div>}
+
+      <button
+        className="btn btn-primary btn-block"
+        disabled={!file || busy}
+        onClick={() => file && onStart(file, options)}
+      >
+        {busy ? '업로드 중…' : '전사 시작'}
+      </button>
     </div>
   )
 }

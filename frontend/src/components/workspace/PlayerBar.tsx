@@ -62,7 +62,7 @@ export function PlayerBar({
     ;(async () => {
       try {
         const res = await fetch(src)
-        if (!res.ok) throw new Error(`오디오를 불러오지 못했습니다 (${res.status})`)
+        if (!res.ok) throw new Error(res.status === 404 ? '녹음 파일이 없습니다' : `오디오를 불러오지 못했습니다 (${res.status})`)
         const buf = await res.arrayBuffer()
         const ctx = new AudioContext()
         const audio = await ctx.decodeAudioData(buf)
@@ -107,7 +107,7 @@ export function PlayerBar({
         onPause={() => onPlayingChange(false)}
         onEnded={() => onPlayingChange(false)}
         onSeeked={(e) => onTime(e.currentTarget.currentTime)}
-        onError={() => setLoadError('이 형식은 브라우저에서 재생할 수 없습니다')}
+        onError={() => setLoadError((prev) => prev ?? '이 녹음을 재생할 수 없습니다')}
       />
 
       <div className="player-controls">

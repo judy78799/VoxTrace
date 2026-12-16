@@ -8,6 +8,7 @@
 
 import asyncio
 from datetime import datetime
+from pathlib import Path
 
 import numpy as np
 
@@ -127,6 +128,9 @@ async def analyze_transcript(transcript_id: str, db: AsyncSession = Depends(get_
     quality = (await db.execute(
         select(AudioQualityAnalysis).where(AudioQualityAnalysis.audio_file_id == audio_file.id)
     )).scalar_one_or_none()
+
+    if not Path(audio_file.original_path).is_file():
+        raise HTTPException(status_code=409, detail="원본 오디오 파일이 없어 분석할 수 없습니다")
 
     # 음향 특징 (CPU 작업이라 스레드에서)
     audio = await asyncio.to_thread(load_audio_16k_mono, audio_file.original_path)

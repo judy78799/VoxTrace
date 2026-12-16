@@ -161,7 +161,7 @@ function Headline({ data }: { data: TranscriptAnalysis }) {
       <Hero
         label="70% 미만 단어의 실제 오류율"
         value={t.flaggedErrorRate !== null ? formatPercent(t.flaggedErrorRate) : '–'}
-        sub={t.unflaggedErrorRate !== null ? `70% 이상은 ${formatPercent(t.unflaggedErrorRate)} · 오류의 ${formatPercent(t.recall)}를 잡음` : '정답 필요'}
+        sub={t.unflaggedErrorRate !== null ? `70% 이상은 ${formatPercent(t.unflaggedErrorRate)} · 오류의 ${formatPercent(t.recall)}를 잡음` : o ? '단어 신뢰도가 없는 전사' : '정답 필요'}
       />
       <Hero label="오류 유형 태그" value={`${tagged}개`} sub="Worst-K에서 붙임" />
     </section>
@@ -182,6 +182,7 @@ function Hero({ label, value, sub }: { label: string; value: string; sub: string
 
 function ProfileSection({ data, spectrogram }: { data: TranscriptAnalysis; spectrogram?: string | null }) {
   const p = data.profile
+  const [imageFailed, setImageFailed] = useState(false)
   const snrs = data.segments.map((s) => s.snr_db).filter((v): v is number => v !== null)
   const snrBins = histogram(snrs, [-Infinity, 0, 5, 10, 15, 20, 25, Infinity], ['< 0', '0–5', '5–10', '10–15', '15–20', '20–25', '≥ 25'])
   const hfs = data.segments.map((s) => s.hf_ratio).filter((v): v is number => v !== null)
@@ -219,9 +220,14 @@ function ProfileSection({ data, spectrogram }: { data: TranscriptAnalysis; spect
           ) : <p className="muted small">신호 분석 데이터 없음</p>}
         </ChartCard>
       </div>
-      {spectrogram && (
+      {!imageFailed && (
         <ChartCard title="스펙트로그램" caption="위쪽(고주파)이 어둡게 비어 있으면 대역 손실, 아래쪽 가로줄이 이어지면 험(hum) 잡음">
-          <img className="spectrogram" src={`data:image/png;base64,${spectrogram}`} alt="스펙트로그램" />
+          <img
+            className="spectrogram"
+            src={spectrogram ? `data:image/png;base64,${spectrogram}` : api.spectrogramUrl(data.file_id)}
+            alt="스펙트로그램"
+            onError={() => setImageFailed(true)}
+          />
         </ChartCard>
       )}
     </section>

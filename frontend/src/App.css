@@ -96,7 +96,45 @@
   border-bottom: 1px solid var(--border);
 }
 
-.upload-screen, .processing-screen {
+.home {
+  flex: 1; display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 720px);
+  justify-content: center; align-items: start; gap: 40px;
+  padding: 6vh 32px 48px;
+  background: radial-gradient(ellipse 60% 40% at 50% 0%, rgba(99, 102, 241, 0.12), transparent);
+}
+@media (max-width: 1000px) {
+  .home { grid-template-columns: minmax(0, 620px); }
+}
+.library { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.library-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 36px; }
+.library-head h2 { font-size: 18px; color: var(--text-strong); white-space: nowrap; }
+.library-head h2 .muted { font-weight: 400; margin-left: 4px; }
+.library-head input {
+  width: 220px; min-width: 0; height: 34px; padding: 0 12px; font-size: 13px;
+  background: var(--panel-2); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); color: var(--text);
+}
+.library-head input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.library-list { list-style: none; border-top: 1px solid var(--border); }
+.library-list li { border-bottom: 1px solid var(--border); }
+.library-item {
+  width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 64px 84px 60px; align-items: center; gap: 12px;
+  padding: 12px 10px; text-align: left;
+}
+.library-item:hover:not(:disabled) { background: var(--panel-2); }
+.library-item:disabled { cursor: default; opacity: 0.6; }
+.library-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.library-name { font-weight: 600; color: var(--text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.library-notes { display: flex; gap: 6px; margin-top: 4px; }
+.library-stat { display: flex; flex-direction: column; align-items: flex-end; }
+.library-value { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.library-open { color: var(--accent-hi); font-size: 13px; text-align: right; white-space: nowrap; }
+@media (max-width: 560px) {
+  .home { padding: 24px 16px; }
+  .library-item { grid-template-columns: minmax(0, 1fr) 60px 48px; }
+  .library-review { display: none; }
+}
+
+.processing-screen {
   flex: 1; display: flex; align-items: flex-start; justify-content: center;
   padding: 8vh 24px 48px;
   background: radial-gradient(ellipse 60% 40% at 50% 0%, rgba(99, 102, 241, 0.12), transparent);

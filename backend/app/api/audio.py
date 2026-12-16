@@ -4,6 +4,7 @@ Audio Upload and Processing API
 Handles audio file uploads, preprocessing, and transcription requests
 """
 
+import base64
 import uuid
 import json
 import asyncio
@@ -12,7 +13,7 @@ from pathlib import Path
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, File, UploadFile, HTTPException, Depends, Form, Query
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -423,6 +424,7 @@ async def transcribe_audio(
         signal_analysis=signal_analysis_result,
         rtf=rtf,
         initial_prompt_used=bool((request.initial_prompt or "").strip()),
+        enhancement_requested=request.enable_enhancement,
         enhanced_audio_available=enhancement_result is not None,
     )
 
@@ -481,6 +483,8 @@ def build_decode_options(asr_result, vad_result) -> dict:
         **asr_result.decode_config,
         # VAD를 쓰지 않았거나 실패해 파일 전체를 전사했으면 None
         "vad": vad_result.params if vad_result is not None and asr_result.decode_config.get("chunked") else None,
+        # 다시 열 때 발화 비율을 보여 주기 위한 결과값 (설정 아님)
+        "vad_speech_s": vad_result.processed_duration if vad_result is not None else None,
     }
 
 
@@ -768,6 +772,7 @@ async def transcribe_audio_stream(
                 signal_analysis=signal_analysis_result,
                 rtf=rtf,
                 initial_prompt_used=bool((initial_prompt or "").strip()),
+                enhancement_requested=enable_enhancement,
                 enhanced_audio_available=enhancement_result is not None,
             )
 
@@ -870,6 +875,36 @@ async def get_audio_stream(
         path = await asyncio.to_thread(playback_copy, path, f"{file_id}_{variant}")
 
     return FileResponse(path, media_type=MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream"))
+
+
+_spectrogram_lock = asyncio.Lock()  # pyplot은 동시에 쓸 수 없다
+
+
+@router.get("/file/{file_id}/spectrogram")
+async def get_spectrogram(file_id: str, db: AsyncSession = Depends(get_db)):
+    """스펙트로그램 PNG (DB에 저장하지 않으므로 전사를 다시 열 때 원본에서 새로 그린다)"""
+    audio_file = await db.get(AudioFile, file_id)
+    if not audio_file or not Path(audio_file.original_path).is_file():
+        raise HTTPException(status_code=404, detail="원본 오디오 파일이 없습니다")
+
+    def draw() -> Optional[str]:
+        import subprocess
+
+        import numpy as np
+
+        sr = audio_file.sample_rate or 16000
+        raw = subprocess.run(
+            ["ffmpeg", "-loglevel", "error", "-i", audio_file.original_path,
+             "-ac", "1", "-ar", str(sr), "-f", "f32le", "-"],
+            check=True, capture_output=True,
+        ).stdout
+        return audio_analysis_model._generate_spectrogram(np.frombuffer(raw, dtype=np.float32), sr)
+
+    async with _spectrogram_lock:
+        image = await asyncio.to_thread(draw)
+    if not image:
+        raise HTTPException(status_code=500, detail="스펙트로그램을 그리지 못했습니다")
+    return Response(base64.b64decode(image), media_type="image/png")
 
 
 @router.get("/file/{file_id}/quality-analysis")

@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import analysis, audio, projects, transcripts
+from app.api import analysis, audio, projects, transcripts, library
 from app.core.config import settings
 from app.db.init_db import init_db
 
@@ -53,6 +53,7 @@ app.add_middleware(
 app.include_router(audio.router, prefix="/api/audio", tags=["audio"])
 app.include_router(projects.router, prefix="/api/projects", tags=["projects"])
 app.include_router(transcripts.router, prefix="/api/transcripts", tags=["transcripts"])
+app.include_router(library.router, prefix="/api/transcripts", tags=["transcripts"])
 app.include_router(analysis.router, prefix="/api/analysis", tags=["analysis"])
 
 

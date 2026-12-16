@@ -9,7 +9,7 @@ import type { ReviewState, UtteranceInput } from '../../types/review'
 import { downloadExport, type ExportFormat } from '../../utils/export'
 import { formatTime } from '../../utils/format'
 import { usePlayed, type PlayItem } from '../../utils/usePlayed'
-import { isEdited, reviewRegions, sortedIndices, type Edits, type SortMode } from '../../utils/quality'
+import { isEdited, reviewRegions, savedEdits, sortedIndices, type Edits, type SortMode } from '../../utils/quality'
 import { StatusDot } from '../StatusDot'
 import { AnalysisView } from './AnalysisView'
 import { Inspector } from './Inspector'
@@ -19,7 +19,7 @@ import { TranscriptEditor } from './TranscriptEditor'
 
 interface WorkspaceProps {
   result: TranscriptionResult
-  onNewFile: () => void
+  onHome: () => void
 }
 
 /** 검수 중인 곳: 전사 구간(index) 또는 빈 곳(after_index) */
@@ -31,10 +31,10 @@ const STOP_PAD_SEC = 0.15
 
 export type Variant = 'original' | 'enhanced'
 
-export function Workspace({ result, onNewFile }: WorkspaceProps) {
+export function Workspace({ result, onHome }: WorkspaceProps) {
   const audioRef = useRef<HTMLAudioElement>(null)
   const resumeRef = useRef<{ time: number; play: boolean } | null>(null)
-  const [edits, setEdits] = useState<Edits>({})
+  const [edits, setEdits] = useState<Edits>(() => savedEdits(result.segments))
   const [selected, setSelected] = useState<number | null>(null)
   const [currentTime, setCurrentTime] = useState(0)
   const [playing, setPlaying] = useState(false)
@@ -44,6 +44,7 @@ export function Workspace({ result, onNewFile }: WorkspaceProps) {
   const [tab, setTab] = useState<'transcript' | 'analysis'>('transcript')
 
   const segments = result.segments
+  const audioAvailable = result.audio_available !== false
   const transcriptId = result.transcript_id
   const [review, setReview] = useState<ReviewState | null>(null)
   const [reviewError, setReviewError] = useState<string | null>(null)
@@ -223,7 +224,7 @@ export function Workspace({ result, onNewFile }: WorkspaceProps) {
       else audio.pause()
       return
     }
-    if (tab !== 'transcript' || !review || e.repeat) return
+    if (tab !== 'transcript' || !review || !audioAvailable || e.repeat) return
     if (e.code === 'Enter' || e.code === 'NumpadEnter') {
       if (el.closest('button, a')) return  // 키보드로 고른 버튼은 원래대로 동작
       e.preventDefault()
@@ -270,7 +271,8 @@ export function Workspace({ result, onNewFile }: WorkspaceProps) {
             role="tab"
             aria-selected={tab === 'analysis'}
             className={tab === 'analysis' ? 'on' : ''}
-            disabled={!result.transcript_id}
+            disabled={!result.transcript_id || !audioAvailable}
+            title={audioAvailable ? undefined : '원본 녹음 파일이 없어 분석할 수 없습니다'}
             onClick={() => setTab('analysis')}
           >
             오류 분석
@@ -288,7 +290,7 @@ export function Workspace({ result, onNewFile }: WorkspaceProps) {
             }}
           />
           <ExportMenu onExport={(f) => downloadExport(result, edits, { reviewed, added: review?.added ?? [] }, f)} />
-          <button className="btn btn-ghost btn-sm" onClick={onNewFile}>새 파일</button>
+          <button className="btn btn-ghost btn-sm" onClick={onHome}>처음 화면</button>
           <StatusDot />
         </div>
       </header>
@@ -311,6 +313,7 @@ export function Workspace({ result, onNewFile }: WorkspaceProps) {
         <ReviewPanel
           review={review}
           error={reviewError}
+          audioAvailable={audioAvailable}
           segmentCount={segments.length}
           editedCount={editedCount}
           onNext={() => playNext()}
@@ -325,9 +328,9 @@ export function Workspace({ result, onNewFile }: WorkspaceProps) {
           <dl className="kv">
             <dt>모델</dt><dd className="mono">{result.model_version.replace('mlx-whisper-', '')}</dd>
             <dt>처리 시간</dt><dd>{result.processing_time.toFixed(1)}초{result.rtf ? ` (실시간의 ${result.rtf.toFixed(2)}배)` : ''}</dd>
-            <dt>구간 분할</dt><dd>{vad?.enabled ? `발화 조각 ${vad.speech_segments_count ?? '–'}개` : '파일 전체'}</dd>
-            <dt>용어 목록</dt><dd>{result.initial_prompt_used ? '사용' : '사용 안 함'}</dd>
-            <dt>잡음 제거</dt><dd>{result.enhanced_audio_available ? '적용' : '사용 안 함'}</dd>
+            <dt>구간 분할</dt><dd>{!vad ? '기록 없음' : vad.enabled ? `발화 조각 ${vad.speech_segments_count ?? '–'}개` : '파일 전체'}</dd>
+            <dt>용어 목록</dt><dd>{result.initial_prompt_used === null ? '기록 없음' : result.initial_prompt_used ? '사용' : '사용 안 함'}</dd>
+            <dt>잡음 제거</dt><dd>{result.enhanced_audio_available ? '적용' : result.enhancement_requested ? '적용 (파일 없음)' : '사용 안 함'}</dd>
             <dt>화자 분리</dt><dd className="muted">아직 지원 안 함</dd>
           </dl>
         </section>

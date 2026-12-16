@@ -63,6 +63,7 @@ class TranscriptionSegment(BaseModel):
     start: float = Field(..., description="Start time in seconds")
     end: float = Field(..., description="End time in seconds")
     text: str
+    edited_text: Optional[str] = Field(None, description="사용자 수정본. None = 수정 안 함, 빈 문자열 = 말소리 없음")
     speaker: Optional[str] = None
     confidence: Optional[float] = Field(None, ge=0.0, le=1.0)
 
@@ -149,5 +150,7 @@ class TranscriptionResult(BaseModel):
     audio_quality: Optional[AudioQualityMetrics] = None
     signal_analysis: Optional[SignalAnalysis] = None
     rtf: Optional[float] = Field(None, description="Real-Time Factor (processing_time / audio_duration)")
-    initial_prompt_used: bool = False
+    initial_prompt_used: Optional[bool] = Field(False, description="None = 기록 없음 (예전 전사)")
+    enhancement_requested: bool = Field(False, description="잡음 제거를 켜고 전사했는지")
     enhanced_audio_available: bool = Field(False, description="잡음 제거 오디오를 재생할 수 있는지")
+    audio_available: bool = Field(True, description="원본 오디오 파일이 남아 있는지")

@@ -6,7 +6,7 @@ import { useState } from 'react'
 import type { TranscriptionResult } from '../../types'
 import { formatPercent, formatTime } from '../../utils/format'
 import {
-  COMPRESSION_LIMIT, WORD_RISK, WORD_WARN,
+  COMPRESSION_LIMIT, WORD_RISK, WORD_WARN, hasWordConfidence,
   isEdited, reviewItems, summarize, wordLevel, type Edits, type Reviewed,
 } from '../../utils/quality'
 
@@ -23,6 +23,7 @@ const LIST_LIMIT = 30
 export function Inspector({ result, edits, reviewed, selected, onJump }: InspectorProps) {
   const [expanded, setExpanded] = useState(false)
   const summary = summarize(result, edits)
+  const measured = hasWordConfidence(result.segments)
   const items = reviewItems(result.segments, edits, reviewed)
   const shown = expanded ? items : items.slice(0, LIST_LIMIT)
   const seg = selected !== null ? result.segments[selected] : null
@@ -46,8 +47,8 @@ export function Inspector({ result, edits, reviewed, selected, onJump }: Inspect
           />
           <Metric
             label="확인 필요 단어"
-            value={`${summary.riskWords + summary.warnWords}개`}
-            tone={summary.riskWords ? 'risk' : summary.warnWords ? 'warn' : 'ok'}
+            value={measured ? `${summary.riskWords + summary.warnWords}개` : '–'}
+            tone={!measured ? 'muted' : summary.riskWords ? 'risk' : summary.warnWords ? 'warn' : 'ok'}
             hint={`신뢰도 ${WORD_WARN * 100}% 미만. 그중 ${WORD_RISK * 100}% 미만 ${summary.riskWords}개`}
           />
           <Metric
@@ -66,7 +67,9 @@ export function Inspector({ result, edits, reviewed, selected, onJump }: Inspect
             label="잡음 제거"
             value={summary.enhancementApplied ? '적용' : '사용 안 함'}
             tone="muted"
-            hint={summary.enhancementApplied
+            hint={summary.enhancementApplied && !result.enhanced_audio_available
+              ? '잡음 제거를 켜고 전사했지만 비교해 들을 파일이 없습니다'
+              : summary.enhancementApplied
               ? '상단 스위치로 원본과 바꿔 들어 볼 수 있습니다. 개선량(dB)은 아직 측정하지 않습니다'
               : '업로드 화면의 고급 설정에서 켤 수 있습니다'}
           />
@@ -78,7 +81,9 @@ export function Inspector({ result, edits, reviewed, selected, onJump }: Inspect
           확인 필요 <span className="count">{items.length}</span>
         </h2>
         {items.length === 0 ? (
-          <p className="muted small">확인이 필요한 구간이 없습니다.</p>
+          <p className="muted small">
+            {measured ? '확인이 필요한 구간이 없습니다.' : '단어 신뢰도를 저장하기 전의 전사라, 의심 단어를 골라낼 수 없습니다.'}
+          </p>
         ) : (
           <ol className="review-list">
             {shown.map((it) => (

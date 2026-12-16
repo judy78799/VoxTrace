@@ -9,6 +9,7 @@ import type {
   ProjectResponse,
   HealthStatus,
   SegmentEditResponse,
+  TranscriptSummary,
 } from '../types'
 import type { ReviewState, UtteranceInput } from '../types/review'
 import type { ErrorCategory, ErrorTag, TranscriptAnalysis } from '../types/analysis'
@@ -52,6 +53,19 @@ export const api = {
       throw new Error(body?.detail ?? `업로드 실패 (${res.status})`)
     }
     return res.json()
+  },
+
+  async listTranscripts(): Promise<TranscriptSummary[]> {
+    return request(`${API_BASE}/transcripts`)
+  },
+
+  /** 저장된 전사를 다시 연다 (전사 직후 결과와 같은 모양) */
+  async getTranscriptResult(transcriptId: string): Promise<TranscriptionResult> {
+    return request(`${API_BASE}/transcripts/${transcriptId}/result`)
+  },
+
+  spectrogramUrl(fileId: string): string {
+    return `${API_BASE}/audio/file/${fileId}/spectrogram`
   },
 
   /** 재생용 오디오 URL (Range 요청 지원, AIFF 등은 서버가 WAV로 변환) */

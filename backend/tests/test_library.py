@@ -1,0 +1,75 @@
+"""저장된 전사 목록과 다시 열기"""
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from datetime import datetime
+
+from app.api import library, transcripts
+from app.db.base import Base, get_db
+from app.db.models import AudioFile, ReferenceText, Transcript, TranscriptSegment
+
+
+@pytest.mark.asyncio
+async def test_list_and_reopen(tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/t.db")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def override():
+        async with maker() as s:
+            yield s
+
+    (tmp_path / "a.wav").write_bytes(b"x")
+    words = [{"word": "안녕", "start": 0.0, "end": 1.0, "probability": 0.5},
+             {"word": " 하세요", "start": 1.0, "end": 2.0, "probability": 0.9}]
+    async with maker() as s:
+        s.add(AudioFile(id="f", project_id="p", filename="a.wav", original_path=str(tmp_path / "a.wav"),
+                        duration=10.0, format="wav", size_bytes=1))
+        s.add(AudioFile(id="gone", project_id="p", filename="b.wav", original_path=str(tmp_path / "b.wav"),
+                        duration=2.0, format="wav", size_bytes=1))
+        s.add(ReferenceText(audio_file_id="f", text="홍길동: 안녕하세요"))
+        s.add(Transcript(id="new", audio_file_id="f", model_name="mlx-whisper", model_version="v", language="ko",
+                         processing_time=1.0, created_at=datetime(2026, 12, 16),
+                         decode_options={"chunk_count": 3, "vad": {"threshold": 0.2}, "vad_speech_s": 4.0}))
+        s.add(Transcript(id="old", audio_file_id="gone", model_name="mlx-whisper", model_version="v", language="ko",
+                         processing_time=1.0, created_at=datetime(2026, 11, 1)))
+        s.add(TranscriptSegment(id="s0", transcript_id="new", start_time=0.0, end_time=2.0, words=words,
+                                original_text="안녕 하세오", segment_index=0))
+        s.add(TranscriptSegment(id="s1", transcript_id="new", start_time=2.0, end_time=3.0, words=None,
+                                original_text="감사합니다", segment_index=1))
+        s.add(TranscriptSegment(id="o0", transcript_id="old", start_time=0.0, end_time=2.0, words=None,
+                                original_text="네", segment_index=0))
+        await s.commit()
+
+    app = FastAPI()
+    app.include_router(transcripts.router, prefix="/t")
+    app.include_router(library.router, prefix="/t")
+    app.dependency_overrides[get_db] = override
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://x") as c:
+        await c.patch("/t/segments/s0", json={"edited_text": "안녕하세요"})
+        await c.patch("/t/segments/s1", json={"no_speech": True})
+
+        new, old = (await c.get("/t")).json()
+        assert new["transcript_id"] == "new" and old["transcript_id"] == "old"
+        assert (new["review_done"], new["review_total"], new["edited_count"]) == (2, 3, 2)  # 3초 이후가 빈 곳
+        assert new["cer"] == pytest.approx(6 / 5)  # AI 원문 기준: 치환 1 + 삽입 5
+        assert new["has_word_confidence"] and new["audio_available"]
+        assert old["cer"] is None and not old["has_word_confidence"] and not old["audio_available"]
+
+        r = (await c.get("/t/new/result")).json()
+        assert [s["edited_text"] for s in r["segments"]] == ["안녕하세요", ""]
+        assert r["segments"][0]["text"] == "안녕 하세오"
+        assert r["segments"][0]["word_confidence"] == pytest.approx(0.7)
+        assert r["vad_analysis"]["enabled"] and r["vad_analysis"]["processed_duration"] == 4.0
+        assert r["initial_prompt_used"] is False
+
+        # 예전 전사: 남아 있지 않은 값은 지어내지 않는다
+        r = (await c.get("/t/old/result")).json()
+        assert r["segments"][0]["confidence"] is None and r["segments"][0]["edited_text"] is None
+        assert r["vad_analysis"] is None and r["initial_prompt_used"] is None and not r["audio_available"]
+        assert (await c.get("/t/none/result")).status_code == 404
+    await engine.dispose()
