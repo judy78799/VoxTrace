@@ -7,22 +7,23 @@ import type { TranscriptionResult } from '../../types'
 import { formatPercent, formatTime } from '../../utils/format'
 import {
   COMPRESSION_LIMIT, WORD_RISK, WORD_WARN,
-  isEdited, reviewItems, summarize, wordLevel, type Edits,
+  isEdited, reviewItems, summarize, wordLevel, type Edits, type Reviewed,
 } from '../../utils/quality'
 
 interface InspectorProps {
   result: TranscriptionResult
   edits: Edits
+  reviewed: Reviewed
   selected: number | null
   onJump: (segmentIndex: number, time: number) => void
 }
 
 const LIST_LIMIT = 30
 
-export function Inspector({ result, edits, selected, onJump }: InspectorProps) {
+export function Inspector({ result, edits, reviewed, selected, onJump }: InspectorProps) {
   const [expanded, setExpanded] = useState(false)
   const summary = summarize(result, edits)
-  const items = reviewItems(result.segments, edits)
+  const items = reviewItems(result.segments, edits, reviewed)
   const shown = expanded ? items : items.slice(0, LIST_LIMIT)
   const seg = selected !== null ? result.segments[selected] : null
 

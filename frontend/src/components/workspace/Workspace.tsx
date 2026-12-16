@@ -5,19 +5,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../services/api'
 import type { TranscriptionResult } from '../../types'
+import type { ReviewState, UtteranceInput } from '../../types/review'
 import { downloadExport, type ExportFormat } from '../../utils/export'
 import { formatTime } from '../../utils/format'
-import { isEdited, reviewRegions, type Edits, type SortMode } from '../../utils/quality'
+import { usePlayed, type PlayItem } from '../../utils/usePlayed'
+import { isEdited, reviewRegions, sortedIndices, type Edits, type SortMode } from '../../utils/quality'
 import { StatusDot } from '../StatusDot'
 import { AnalysisView } from './AnalysisView'
 import { Inspector } from './Inspector'
 import { PlayerBar } from './PlayerBar'
+import { ReviewPanel } from './ReviewPanel'
 import { TranscriptEditor } from './TranscriptEditor'
 
 interface WorkspaceProps {
   result: TranscriptionResult
   onNewFile: () => void
 }
+
+/** 검수 중인 곳: 전사 구간(index) 또는 빈 곳(after_index) */
+type Target = { kind: 'segment' | 'gap'; index: number }
+
+const targetKey = (t: Target) => `${t.kind}-${t.index}`
+/** 구간 끝 소리가 잘리지 않게 조금 더 재생하고 멈춘다 */
+const STOP_PAD_SEC = 0.15
 
 export type Variant = 'original' | 'enhanced'
 
@@ -34,21 +44,88 @@ export function Workspace({ result, onNewFile }: WorkspaceProps) {
   const [tab, setTab] = useState<'transcript' | 'analysis'>('transcript')
 
   const segments = result.segments
-  const regions = useMemo(() => reviewRegions(segments, edits), [segments, edits])
+  const transcriptId = result.transcript_id
+  const [review, setReview] = useState<ReviewState | null>(null)
+  const [reviewError, setReviewError] = useState<string | null>(null)
+  const [referenceVersion, setReferenceVersion] = useState(0)
+  const queueRef = useRef<Promise<unknown>>(Promise.resolve())
+
+  // 응답이 전체 상태이므로, 빠르게 여러 번 눌러도 순서가 뒤바뀌지 않게 하나씩 보낸다
+  const mutateReview = useCallback((action: () => Promise<ReviewState>): Promise<void> => {
+    const next = queueRef.current.then(action).then((state) => {
+      setReview(state)
+      setReviewError(null)
+    })
+    queueRef.current = next.catch(() => {})
+    return next
+  }, [])
+  const mutateQuietly = useCallback((action: () => Promise<ReviewState>) => {
+    mutateReview(action).catch((e) => setReviewError(e instanceof Error ? e.message : '저장 실패'))
+  }, [mutateReview])
+
+  useEffect(() => {
+    if (transcriptId) mutateQuietly(() => api.getReview(transcriptId))
+    else setReviewError('이 결과는 DB에 저장되지 않아 검수할 수 없습니다')
+  }, [transcriptId, mutateQuietly])
+
+  const reviewed = useMemo(() => new Set(review?.reviewed_segment_ids), [review])
+  const regions = useMemo(() => reviewRegions(segments, edits, reviewed), [segments, edits, reviewed])
   const duration = result.audio_quality?.duration ?? segments[segments.length - 1]?.end ?? 0
+
+  const items = useMemo<PlayItem[]>(() => [
+    ...segments.map((s, i) => ({ key: targetKey({ kind: 'segment', index: i }), start: s.start, end: s.end })),
+    ...(review?.gaps ?? []).map((g) => ({ key: targetKey({ kind: 'gap', index: g.after_index }), start: g.start, end: g.end })),
+  ], [segments, review?.gaps])
+  const { played, track, breakTrack } = usePlayed(items)
+  const stopAtRef = useRef<number | null>(null)
+  const [activeGap, setActiveGap] = useState<number | null>(null)
+  const [editRequest, setEditRequest] = useState<{ target: string; n: number } | null>(null)
+
+  const handleTime = useCallback((time: number) => {
+    setCurrentTime(time)
+    const audio = audioRef.current
+    if (!audio) return
+    track(audio)
+    if (stopAtRef.current !== null && !audio.seeking && audio.currentTime >= stopAtRef.current) {
+      stopAtRef.current = null
+      audio.pause()
+    }
+  }, [track])
+
+  // 다른 탭을 보고 있으면 화면 프레임이 멈추므로 timeupdate로도 따라간다
+  useEffect(() => {
+    const audio = audioRef.current
+    if (!audio) return
+    const onUpdate = () => { if (!audio.paused) handleTime(audio.currentTime) }
+    audio.addEventListener('timeupdate', onUpdate)
+    audio.addEventListener('seeking', breakTrack)
+    audio.addEventListener('emptied', breakTrack)
+    return () => {
+      audio.removeEventListener('timeupdate', onUpdate)
+      audio.removeEventListener('seeking', breakTrack)
+      audio.removeEventListener('emptied', breakTrack)
+    }
+  }, [handleTime, breakTrack])
 
   const seek = useCallback((time: number, play = true) => {
     const audio = audioRef.current
     if (!audio) return
+    stopAtRef.current = null
+    breakTrack()
     audio.currentTime = Math.max(0, time)
     setCurrentTime(audio.currentTime)
     if (play) void audio.play()
+  }, [breakTrack])
+
+  const select = useCallback((index: number | null) => {
+    setSelected(index)
+    setActiveGap(null)
   }, [])
 
   const selectSegment = useCallback((index: number, play = true) => {
-    setSelected(index)
+    select(index)
     seek(segments[index].start, play)
-  }, [segments, seek])
+  }, [segments, seek, select])
 
   const saveEdit = useCallback(async (index: number, text: string) => {
     const seg = segments[index]
@@ -60,30 +137,130 @@ export function Workspace({ result, onNewFile }: WorkspaceProps) {
       else delete next[seg.id!]
       return next
     })
-  }, [segments])
+    // 서버가 수정한 구간을 '확인함'으로 표시한다
+    if (transcriptId) mutateQuietly(() => api.getReview(transcriptId))
+  }, [segments, transcriptId, mutateQuietly])
 
-  // 스페이스: 재생/일시정지 (입력 중이 아닐 때)
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement
-      if (target.closest('input, textarea, select, [contenteditable="true"]')) return
-      if (e.code === 'Space') {
-        e.preventDefault()
-        const audio = audioRef.current
-        if (!audio) return
-        if (audio.paused) void audio.play()
-        else audio.pause()
-      }
+  const markNoSpeech = useCallback(async (index: number) => {
+    const id = segments[index].id
+    if (!id) return
+    await api.markNoSpeech(id)
+    setEdits((prev) => ({ ...prev, [id]: '' }))
+    if (transcriptId) mutateQuietly(() => api.getReview(transcriptId))
+  }, [segments, transcriptId, mutateQuietly])
+
+  const setReviewed = useCallback((index: number, value: boolean) => {
+    const id = segments[index].id
+    if (id) mutateQuietly(() => api.setSegmentReviewed(id, value))
+  }, [segments, mutateQuietly])
+
+  const getTime = useCallback(() => audioRef.current?.currentTime ?? 0, [])
+
+  const target: Target | null = activeGap !== null
+    ? { kind: 'gap', index: activeGap }
+    : selected !== null ? { kind: 'segment', index: selected } : null
+
+  const isDone = (t: Target): boolean => {
+    if (t.kind === 'gap') return !!review?.gaps.find((g) => g.after_index === t.index)?.reviewed
+    const id = segments[t.index].id
+    return !!id && reviewed.has(id)
+  }
+  const spanOf = (t: Target) =>
+    t.kind === 'segment' ? segments[t.index] : review!.gaps.find((g) => g.after_index === t.index)!
+
+  /** 그곳만 재생하고 끝에서 멈춘다 */
+  const playTarget = (t: Target) => {
+    const span = spanOf(t)
+    setTab('transcript')
+    if (t.kind === 'gap') {
+      setSortMode('time')  // 빈 곳은 시간 순서에서만 보인다
+      setSelected(null)
+      setActiveGap(t.index)
+    } else {
+      if (segments[t.index].is_filtered) setShowFiltered(true)
+      select(t.index)
     }
+    seek(span.start)
+    stopAtRef.current = span.end + STOP_PAD_SEC
+    const selector = t.kind === 'gap' ? `[data-gap="${t.index}"]` : `.segment[data-index="${t.index}"]`
+    setTimeout(() => document.querySelector(selector)?.scrollIntoView({ block: 'center' }), 50)
+  }
+
+  /** 아직 확인하지 않은 다음 곳. 시간 순서면 지금 위치 다음부터 찾고, 없으면 처음으로 돌아간다 */
+  const playNext = (justDone?: Target) => {
+    if (!review) return
+    const gaps: Target[] = review.gaps.map((g) => ({ kind: 'gap', index: g.after_index }))
+    let queue: Target[] = [
+      ...sortedIndices(segments, edits, sortMode, reviewed).map((index): Target => ({ kind: 'segment', index })),
+      ...gaps,
+    ]
+    if (sortMode === 'time') queue.sort((a, b) => spanOf(a).start - spanOf(b).start)
+    queue = queue.filter((t) => !isDone(t) && !(justDone && targetKey(t) === targetKey(justDone))
+      && (t.kind === 'gap' || !!segments[t.index].id))
+    const from = sortMode === 'time' && target ? spanOf(target).start : -1
+    const next = queue.find((t) => spanOf(t).start > from) ?? queue[0]
+    if (next) playTarget(next)
+    else audioRef.current?.pause()
+  }
+
+  const confirmTarget = (t: Target, value: boolean) => {
+    if (t.kind === 'segment') setReviewed(t.index, value)
+    else mutateQuietly(() => api.setGapReviewed(transcriptId!, t.index, value))
+  }
+
+  // 단축키 (입력 중이 아닐 때)
+  // Space 재생/정지 · Enter 맞음 → 다음 · E 고치기 · R 다시 듣기
+  const onKeyRef = useRef<(e: KeyboardEvent) => void>(() => {})
+  onKeyRef.current = (e) => {
+    const el = e.target as HTMLElement
+    if (el.closest('input, textarea, select, [contenteditable="true"]')) return
+    if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
+    const audio = audioRef.current
+    if (!audio) return
+    if (e.code === 'Space') {
+      e.preventDefault()
+      if (audio.paused) void audio.play()
+      else audio.pause()
+      return
+    }
+    if (tab !== 'transcript' || !review || e.repeat) return
+    if (e.code === 'Enter' || e.code === 'NumpadEnter') {
+      if (el.closest('button, a')) return  // 키보드로 고른 버튼은 원래대로 동작
+      e.preventDefault()
+      if (!target || isDone(target)) playNext()
+      else if (played.has(targetKey(target))) {
+        confirmTarget(target, true)
+        playNext(target)
+      } else if (audio.paused) playTarget(target)
+    } else if (e.code === 'KeyR' && target) {
+      e.preventDefault()
+      playTarget(target)
+    } else if (e.code === 'KeyE' && target) {
+      e.preventDefault()
+      audio.pause()
+      setEditRequest((prev) => ({ target: targetKey(target), n: (prev?.n ?? 0) + 1 }))
+    }
+  }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => onKeyRef.current(e)
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+
+  // 마우스로 누른 버튼에 포커스가 남으면 Enter가 그 버튼을 다시 누르므로 포커스를 푼다
+  const releaseFocus = (e: React.MouseEvent) => {
+    if (e.detail === 0) return
+    setTimeout(() => {
+      const el = document.activeElement
+      if (el instanceof HTMLElement && el.matches('button, input[type="checkbox"]')) el.blur()
+    }, 0)
+  }
 
   const editedCount = segments.filter((s) => isEdited(s, edits)).length
   const vad = result.vad_analysis
 
   return (
-    <div className="workspace">
+    <div className="workspace" onClick={releaseFocus}>
       <header className="ws-header">
         <div className="brand">VoxTrace</div>
         <div className="ws-title" title={result.filename}>{result.filename ?? result.file_id}</div>
@@ -110,7 +287,7 @@ export function Workspace({ result, onNewFile }: WorkspaceProps) {
               setVariant(v)
             }}
           />
-          <ExportMenu onExport={(f) => downloadExport(result, edits, f)} />
+          <ExportMenu onExport={(f) => downloadExport(result, edits, { reviewed, added: review?.added ?? [] }, f)} />
           <button className="btn btn-ghost btn-sm" onClick={onNewFile}>새 파일</button>
           <StatusDot />
         </div>
@@ -131,18 +308,17 @@ export function Workspace({ result, onNewFile }: WorkspaceProps) {
           </dl>
         </section>
 
-        <section className="pane-section">
-          <h2 className="pane-title">검수 진행</h2>
-          <div className="review-progress">
-            <div className="review-progress-num">
-              <strong>{editedCount}</strong> / {segments.length} 구간 수정
-            </div>
-            <div className="progress progress-thin">
-              <div className="progress-fill" style={{ width: `${segments.length ? (editedCount / segments.length) * 100 : 0}%` }} />
-            </div>
-            <p className="muted small">수정한 구간은 사용자 확인 텍스트로 저장되고, AI 원문도 함께 보관됩니다.</p>
-          </div>
-        </section>
+        <ReviewPanel
+          review={review}
+          error={reviewError}
+          segmentCount={segments.length}
+          editedCount={editedCount}
+          onNext={() => playNext()}
+          onMakeReference={async (overwrite) => {
+            await mutateReview(() => api.referenceFromReview(transcriptId!, overwrite))
+            setReferenceVersion((v) => v + 1)
+          }}
+        />
 
         <section className="pane-section">
           <h2 className="pane-title">전사 설정</h2>
@@ -160,11 +336,12 @@ export function Workspace({ result, onNewFile }: WorkspaceProps) {
       {tab === 'analysis' && result.transcript_id ? (
         <main className="ws-analysis pane">
           <AnalysisView
+            key={referenceVersion}
             transcriptId={result.transcript_id}
             fileId={result.file_id}
             spectrogram={result.signal_analysis?.spectrogram_base64}
             onJump={(index, time) => {
-              if (index !== null) setSelected(index)
+              if (index !== null) select(index)
               seek(time)
             }}
           />
@@ -182,9 +359,26 @@ export function Workspace({ result, onNewFile }: WorkspaceProps) {
           onShowFilteredChange={setShowFiltered}
           sortMode={sortMode}
           onSortModeChange={setSortMode}
-          onSelect={(i) => setSelected(i)}
+          onSelect={select}
           onSeek={seek}
           onSave={saveEdit}
+          onNoSpeech={markNoSpeech}
+          review={review}
+          reviewed={reviewed}
+          onReviewed={setReviewed}
+          onGapReviewed={(index, v) => confirmTarget({ kind: 'gap', index }, v)}
+          played={played}
+          activeGap={activeGap}
+          onGapPlay={(index) => {
+            setSelected(null)
+            setActiveGap(index)
+            seek(spanOf({ kind: 'gap', index }).start)
+          }}
+          editRequest={editRequest}
+          getTime={getTime}
+          onAddUtterance={(v: UtteranceInput) => mutateReview(() => api.addUtterance(transcriptId!, v))}
+          onUpdateUtterance={(id, v) => mutateReview(() => api.updateUtterance(id, v))}
+          onDeleteUtterance={(id) => mutateQuietly(() => api.deleteUtterance(id))}
         />
       </main>
 
@@ -192,8 +386,9 @@ export function Workspace({ result, onNewFile }: WorkspaceProps) {
         <Inspector
           result={result}
           edits={edits}
+          reviewed={reviewed}
           selected={selected}
-          onJump={(index, time) => { setSelected(index); seek(time) }}
+          onJump={(index, time) => { select(index); seek(time) }}
         />
       </aside>
       </>
@@ -209,7 +404,7 @@ export function Workspace({ result, onNewFile }: WorkspaceProps) {
         playing={playing}
         regions={regions}
         selectedRange={selected !== null ? { start: segments[selected].start, end: segments[selected].end } : null}
-        onTime={setCurrentTime}
+        onTime={handleTime}
         onPlayingChange={setPlaying}
         onSeek={(t) => seek(t, false)}
         onRegionClick={(i) => selectSegment(i)}

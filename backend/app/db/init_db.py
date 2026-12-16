@@ -17,6 +17,8 @@ from app.db.models import (
     Transcript,
     TranscriptSegment,
     TranscriptEdit,
+    AddedUtterance,
+    ReviewedGap,
     ReferenceText,
     SegmentErrorTag,
     AudioQualityAnalysis,
@@ -37,6 +39,10 @@ ADDED_COLUMNS: dict[str, list[tuple[str, str]]] = {
     "transcript_segments": [
         ("words", "JSON"),             # 2026-12-15
         ("compression_ratio", "FLOAT"),  # 2026-12-15
+        ("reviewed_at", "DATETIME"),   # 2026-12-17
+    ],
+    "reference_texts": [
+        ("source_transcript_id", "VARCHAR(36)"),  # 2026-12-17
     ],
 }
 

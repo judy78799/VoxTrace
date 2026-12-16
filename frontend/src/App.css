@@ -300,7 +300,37 @@
 }
 .segment.is-filtered { opacity: 0.5; }
 .segment-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; min-height: 22px; }
-.segment-meta .icon-button { margin-left: auto; opacity: 0; }
+.segment-meta .icon-button { opacity: 0; }
+.row-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 12px; }
+.review-check { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.review-check input { accent-color: var(--ok); }
+.review-check.on { color: var(--ok); }
+.review-check.locked { opacity: 0.45; cursor: not-allowed; }
+.review-state { display: inline-flex; align-items: center; gap: 10px; }
+.shortcuts { display: grid; grid-template-columns: auto 1fr; gap: 5px 10px; align-items: center; font-size: 12px; color: var(--muted); }
+kbd {
+  display: inline-block; padding: 1px 6px; border-radius: 4px; font-family: var(--mono); font-size: 11px;
+  background: var(--raised); border: 1px solid var(--border-strong); color: var(--text);
+}
+.segment.is-reviewed:not(.is-selected) .segment-text { opacity: 0.75; }
+.segment.is-added::before {
+  content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 3px; background: var(--violet);
+}
+.chip-added { background: var(--accent-soft); color: var(--accent-hi); }
+.gap-row {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px;
+  margin: 4px 0; padding: 7px 14px;
+  border: 1px dashed var(--border-strong); border-radius: var(--radius);
+}
+.gap-row.is-selected { border-color: var(--accent-hi); background: rgba(30, 41, 59, 0.6); }
+.gap-row.is-reviewed:not(.is-selected) { border-color: var(--border); opacity: 0.65; }
+.utterance-form { flex-basis: 100%; display: flex; flex-direction: column; gap: 8px; }
+.utterance-form textarea { font-size: 16px; resize: vertical; }
+.utterance-times { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; }
+.review-panel { display: flex; flex-direction: column; gap: 10px; }
+.review-panel .pane-title { margin-bottom: 0; }
+.reference-confirm { padding: 10px 12px; border: 1px solid var(--warn); border-radius: var(--radius-sm); }
+.reference-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 .segment:hover .segment-meta .icon-button, .segment.is-selected .segment-meta .icon-button { opacity: 1; }
 .time-link { font-family: var(--mono); font-size: 12px; color: var(--accent-hi); padding: 0; }
 .time-link:hover { text-decoration: underline; }

@@ -18,6 +18,7 @@ class ReferenceOut(BaseModel):
     audio_file_id: str
     text: str
     updated_at: datetime
+    source_transcript_id: Optional[str] = None  # 전사 수정본으로 만든 정답이면 그 전사 id
 
 
 class ErrorTagIn(BaseModel):
@@ -122,6 +123,7 @@ class TranscriptAnalysis(BaseModel):
     filename: str
     model_version: str
     has_reference: bool
+    reference_source_transcript_id: Optional[str] = None
     reference_updated_at: Optional[datetime] = None
     overall: Optional[OverallMetrics] = None
     profile: FileProfile

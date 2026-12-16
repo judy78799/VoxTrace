@@ -207,6 +207,7 @@ export function analysisMarkdown(a: TranscriptAnalysis, metric: SliceMetric): st
   lines.push(`- 파일 SNR ${a.profile.snr_db?.toFixed(1) ?? '–'} dB, 잡음 바닥 ${a.profile.noise_floor_dbfs?.toFixed(1) ?? '–'} dBFS`)
   if (a.overall) {
     const o = a.overall
+    lines.push(`- 정답: ${a.reference_source_transcript_id ? '전사 수정본으로 만듦 (AI 결과를 보고 고쳐서 CER이 낮게 나올 수 있음)' : '따로 받아 적음'}`)
     lines.push('')
     lines.push('| CER | sWER | S / D / I | 구간 사이 누락 |')
     lines.push('|---|---|---|---|')

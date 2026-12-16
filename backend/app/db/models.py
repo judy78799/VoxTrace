@@ -126,6 +126,34 @@ class TranscriptSegment(Base):
     words: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)  # [{word, start, end, probability}]
     compression_ratio: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
+    # 사람이 직접 듣고 확인한 시각 (2026-12-17 추가, None = 아직 안 들음).
+    # 말소리가 없는데 AI가 지어낸 구간은 is_edited=True, edited_text=""로 둔다
+    reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class AddedUtterance(Base):
+    """AI가 통째로 빠뜨려 사용자가 직접 넣은 말 (AI 출력인 transcript_segments와 섞지 않는다)"""
+
+    __tablename__ = "added_utterances"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    transcript_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    start_time: Mapped[float] = mapped_column(Float, nullable=False)
+    end_time: Mapped[float] = mapped_column(Float, nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+
+class ReviewedGap(Base):
+    """사람이 듣고 확인한 빈 곳 (전사 구간 사이)"""
+
+    __tablename__ = "reviewed_gaps"
+
+    transcript_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    after_index: Mapped[int] = mapped_column(Integer, primary_key=True)  # 직전 segment_index, 맨 앞은 -1
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
 
 class ReferenceText(Base):
     """사람이 받아 적은 정답 텍스트 (오디오 파일당 하나, 오류 분석용)"""
@@ -134,6 +162,8 @@ class ReferenceText(Base):
 
     audio_file_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     text: Mapped[str] = mapped_column(Text, nullable=False)
+    # 전사 수정본으로 만든 정답이면 그 전사 id. None = 사람이 따로 받아 적어 넣은 텍스트
+    source_transcript_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
 
@@ -162,7 +192,7 @@ class TranscriptEdit(Base):
     edited_text: Mapped[str] = mapped_column(Text, nullable=False)
     edit_type: Mapped[str] = mapped_column(
         String(20), nullable=False
-    )  # 'text', 'speaker', 'timing'
+    )  # 'text', 'speaker', 'timing', 'add', 'delete', 'reference'
 
     # Audit
     edited_by: Mapped[str] = mapped_column(String(100), default="user")

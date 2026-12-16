@@ -52,7 +52,8 @@ async def get_reference(file_id: str, db: AsyncSession = Depends(get_db)):
     ref = await db.get(ReferenceText, file_id)
     if not ref:
         raise HTTPException(status_code=404, detail="정답 텍스트가 없습니다")
-    return ReferenceOut(audio_file_id=ref.audio_file_id, text=ref.text, updated_at=ref.updated_at)
+    return ReferenceOut(audio_file_id=ref.audio_file_id, text=ref.text, updated_at=ref.updated_at,
+                        source_transcript_id=ref.source_transcript_id)
 
 
 @router.put("/reference/{file_id}", response_model=ReferenceOut)
@@ -64,7 +65,7 @@ async def put_reference(file_id: str, body: ReferenceIn, db: AsyncSession = Depe
     ref = await db.get(ReferenceText, file_id)
     now = datetime.now()
     if ref:
-        ref.text, ref.updated_at = body.text, now
+        ref.text, ref.updated_at, ref.source_transcript_id = body.text, now, None
     else:
         ref = ReferenceText(audio_file_id=file_id, text=body.text, updated_at=now)
         db.add(ref)
@@ -207,6 +208,7 @@ async def analyze_transcript(transcript_id: str, db: AsyncSession = Depends(get_
         transcript_id=transcript.id, file_id=audio_file.id, filename=audio_file.filename,
         model_version=f"{transcript.model_name}-{transcript.model_version}",
         has_reference=reference is not None,
+        reference_source_transcript_id=reference.source_transcript_id if reference else None,
         reference_updated_at=reference.updated_at if reference else None,
         overall=overall,
         profile=FileProfile(

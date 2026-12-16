@@ -3,16 +3,20 @@
  * - 단어 신뢰도 히트맵: 낮은 단어에 점선 밑줄, 마우스를 올리면 신뢰도 표시
  * - 단어·시각 클릭: 그 시점부터 재생
  * - 정렬: 시간 순서 또는 신뢰도가 낮은 구간부터 (화면 순서만 바뀌고 내보내기는 항상 시간 순서)
+ * - 맞음: 듣고 맞다고 확인한 구간. 끝까지 재생해야 체크할 수 있다. 구간 사이 빈 곳도 확인해야 검수가 끝난다
+ * - 빠진 말 추가: AI가 인식하지 못한 말을 직접 넣는다 (시간 순서에서만 보인다)
  * - 더블클릭 또는 ✎: 바로 고치기 (Enter 저장, Esc 취소). 고친 구간은 경고가 풀린다
  */
 
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react'
 import type { TranscriptionSegment } from '../../types'
+import type { ReviewGap, ReviewState, Utterance, UtteranceInput } from '../../types/review'
 import { formatTime } from '../../utils/format'
 import {
   displayText, isEdited, lowWordCount, meanWordConfidence, sortedIndices, SORT_OPTIONS, wordLevel,
-  type Edits, type SortMode,
+  type Edits, type Reviewed, type SortMode,
 } from '../../utils/quality'
+import { UtteranceForm } from './UtteranceForm'
 
 interface TranscriptEditorProps {
   segments: TranscriptionSegment[]
@@ -27,18 +31,96 @@ interface TranscriptEditorProps {
   onSelect: (index: number) => void
   onSeek: (time: number) => void
   onSave: (index: number, text: string) => Promise<void>
+  onNoSpeech: (index: number) => Promise<void>
+  review: ReviewState | null
+  reviewed: Reviewed
+  onReviewed: (index: number, reviewed: boolean) => void
+  onGapReviewed: (afterIndex: number, reviewed: boolean) => void
+  played: ReadonlySet<string>  // 끝까지 재생한 곳 ('segment-3', 'gap-1')
+  activeGap: number | null
+  onGapPlay: (afterIndex: number) => void
+  editRequest: { target: string; n: number } | null  // E 키로 요청한 편집
+  getTime: () => number
+  onAddUtterance: (value: UtteranceInput) => Promise<void>
+  onUpdateUtterance: (id: string, value: UtteranceInput) => Promise<void>
+  onDeleteUtterance: (id: string) => void
 }
 
 export function TranscriptEditor({
   segments, edits, selected, currentTime, playing, showFiltered, sortMode, onSortModeChange,
-  onShowFilteredChange, onSelect, onSeek, onSave,
+  onShowFilteredChange, onSelect, onSeek, onSave, onNoSpeech,
+  review, reviewed, onReviewed, onGapReviewed, played, activeGap, onGapPlay, editRequest, getTime, onAddUtterance, onUpdateUtterance, onDeleteUtterance,
 }: TranscriptEditorProps) {
   const activeIndex = segments.findIndex((s) => currentTime >= s.start && currentTime < s.end)
   const filteredCount = segments.filter((s) => s.is_filtered).length
   const listRef = useRef<HTMLDivElement>(null)
 
   const sorted = sortMode !== 'time'
-  const order = useMemo(() => sortedIndices(segments, edits, sortMode), [segments, edits, sortMode])
+  const order = useMemo(
+    () => sortedIndices(segments, edits, sortMode, reviewed), [segments, edits, sortMode, reviewed],
+  )
+  // 열려 있는 빠진 말 입력창: 빈 곳 번호 또는 'toolbar'
+  const [adding, setAdding] = useState<{ where: number | 'toolbar'; initial: UtteranceInput } | null>(null)
+
+  const openForm = (where: number | 'toolbar', from: number, to: number) => {
+    const now = getTime()
+    const start = now >= from && now < to ? now : from
+    setAdding({ where, initial: { start, end: Math.min(start + 2, to), text: '' } })
+  }
+  // E 키: 빈 곳이면 입력창을 연다 (구간은 SegmentRow가 처리)
+  const handledEdit = useRef(editRequest?.n)  // 탭을 오가며 다시 그려질 때 지난 요청을 또 실행하지 않는다
+  useEffect(() => {
+    if (!editRequest || handledEdit.current === editRequest.n) return
+    handledEdit.current = editRequest.n
+    const gap = review?.gaps.find((g) => editRequest.target === `gap-${g.after_index}`)
+    if (gap) openForm(gap.after_index, gap.start, gap.end)
+    // 요청이 새로 왔을 때만 연다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editRequest])
+  const submitAdd = async (value: UtteranceInput) => {
+    await onAddUtterance(value)
+    setAdding(null)
+  }
+
+  // 시간 순서에서는 빈 곳과 직접 추가한 말을 구간 사이에 끼워 넣는다 (번호 = 바로 앞 구간, 맨 앞은 -1)
+  const between = useMemo(() => {
+    const map = new Map<number, (ReviewGap | Utterance)[]>()
+    if (sorted || !review) return map
+    const put = (key: number, item: ReviewGap | Utterance) => map.set(key, [...(map.get(key) ?? []), item])
+    review.gaps.forEach((g) => put(g.after_index, g))
+    review.added.forEach((u) => {
+      let after = -1
+      segments.forEach((s, i) => { if (s.start <= u.start) after = i })
+      put(after, u)
+    })
+    map.forEach((items) => items.sort((a, b) => a.start - b.start))
+    return map
+  }, [review, segments, sorted])
+
+  const renderBetween = (after: number) => between.get(after)?.map((item) =>
+    'id' in item ? (
+      <AddedRow key={item.id} item={item} getTime={getTime} onSeek={onSeek}
+        onUpdate={onUpdateUtterance} onDelete={onDeleteUtterance} />
+    ) : (
+      <div key={`gap-${item.after_index}`} data-gap={item.after_index} className={`gap-row ${item.reviewed ? 'is-reviewed' : ''} ${activeGap === item.after_index ? 'is-selected' : ''}`}>
+        <button className="time-link" onClick={() => onGapPlay(item.after_index)}>
+          ▶ {formatTime(item.start)}–{formatTime(item.end)}
+        </button>
+        <span className="muted small">인식된 말 없음 · {(item.end - item.start).toFixed(1)}초</span>
+        <span className="row-actions">
+          <button className="link-button small" onClick={() => openForm(item.after_index, item.start, item.end)}>빠진 말 추가</button>
+          <ReviewCheck
+            label={review?.added.some((u) => u.start >= item.start && u.start < item.end) ? '다 넣음' : '말 없음'}
+            checked={item.reviewed}
+            played={played.has(`gap-${item.after_index}`)}
+            onChange={(v) => onGapReviewed(item.after_index, v)}
+          />
+        </span>
+        {adding?.where === item.after_index && (
+          <UtteranceForm initial={adding.initial} getTime={getTime} onSave={submitAdd} onCancel={() => setAdding(null)} />
+        )}
+      </div>
+    ))
 
   // 재생 중이면 현재 구간이 보이도록 따라간다 (정렬 중에는 다음 구간이 목록의 먼 곳에 있으므로 따라가지 않는다)
   useEffect(() => {
@@ -56,6 +138,15 @@ export function TranscriptEditor({
           <span className="legend-item"><span className="swatch swatch-risk" />40% 미만</span>
           <span className="legend-item muted">더블클릭해서 수정</span>
         </div>
+        {review && !sorted && (
+          <button
+            className="link-button small"
+            title="지금 재생 위치에 AI가 빠뜨린 말을 넣습니다"
+            onClick={() => openForm('toolbar', 0, Infinity)}
+          >
+            + 빠진 말 추가
+          </button>
+        )}
         <label className="sort-control">
           <span className="muted">정렬</span>
           <select
@@ -63,6 +154,7 @@ export function TranscriptEditor({
             title={SORT_OPTIONS.find((o) => o.value === sortMode)?.hint}
             onChange={(e) => {
               onSortModeChange(e.target.value as SortMode)
+              e.target.blur()  // 이어서 단축키를 쓸 수 있게
               listRef.current?.closest('.pane')?.scrollTo({ top: 0 })
             }}
           >
@@ -77,18 +169,21 @@ export function TranscriptEditor({
         )}
         {sorted && (
           <p className="sort-note muted small">
-            수정한 구간은 맨 뒤로 갑니다. 신뢰도가 높아도 틀린 구간이 있고, 통째로 빠진 말은 이 목록에 나오지 않습니다.
+            확인했거나 수정한 구간은 맨 뒤로 갑니다. 신뢰도가 높아도 틀린 구간이 있습니다. 빈 곳과 직접 추가한 말은 시간 순서에서 보입니다.
           </p>
+        )}
+        {adding?.where === 'toolbar' && (
+          <UtteranceForm initial={adding.initial} getTime={getTime} onSave={submitAdd} onCancel={() => setAdding(null)} />
         )}
       </div>
 
       <div className="segment-list" ref={listRef}>
+        {renderBetween(-1)}
         {order.map((i) => {
           const seg = segments[i]
-          if (seg.is_filtered && !showFiltered) return null
           return (
-            <SegmentRow
-              key={seg.id ?? i}
+            <Fragment key={seg.id ?? i}>
+            {(!seg.is_filtered || showFiltered) && <SegmentRow
               index={i}
               segment={seg}
               editedText={seg.id && isEdited(seg, edits) ? edits[seg.id] : null}
@@ -98,11 +193,74 @@ export function TranscriptEditor({
               onSelect={onSelect}
               onSeek={onSeek}
               onSave={onSave}
-            />
+              reviewed={!!seg.id && reviewed.has(seg.id)}
+              canReview={!!review}
+              played={played.has(`segment-${i}`)}
+              editRequest={editRequest?.target === `segment-${i}` ? editRequest.n : 0}
+              onReviewed={onReviewed}
+              onNoSpeech={onNoSpeech}
+            />}
+            {renderBetween(i)}
+            </Fragment>
           )
         })}
         {segments.length === 0 && <div className="empty">인식된 말소리가 없습니다.</div>}
       </div>
+    </div>
+  )
+}
+
+function ReviewCheck({ label, checked, played, onChange }: {
+  label: string
+  checked: boolean
+  played: boolean
+  onChange: (v: boolean) => void
+}) {
+  const locked = !checked && !played
+  return (
+    <span className="review-state">
+      {played && !checked && <span className="muted small">재생됨</span>}
+      <label
+        className={`review-check ${checked ? 'on' : ''} ${locked ? 'locked' : ''}`}
+        title={locked ? '끝까지 재생하면 체크할 수 있습니다' : undefined}
+      >
+        <input type="checkbox" checked={checked} disabled={locked} onChange={(e) => onChange(e.target.checked)} />
+        {label}
+      </label>
+    </span>
+  )
+}
+
+function AddedRow({ item, getTime, onSeek, onUpdate, onDelete }: {
+  item: Utterance
+  getTime: () => number
+  onSeek: (time: number) => void
+  onUpdate: (id: string, value: UtteranceInput) => Promise<void>
+  onDelete: (id: string) => void
+}) {
+  const [editing, setEditing] = useState(false)
+  return (
+    <div className="segment is-added" data-added={item.id}>
+      <div className="segment-meta">
+        <button className="time-link" onClick={() => onSeek(item.start)}>{formatTime(item.start)}</button>
+        <span className="chip chip-added">직접 추가</span>
+        {!editing && (
+          <span className="row-actions">
+            <button className="link-button small" onClick={() => setEditing(true)}>수정</button>
+            <button className="link-button small" onClick={() => onDelete(item.id)}>삭제</button>
+          </span>
+        )}
+      </div>
+      {editing ? (
+        <UtteranceForm
+          initial={item}
+          getTime={getTime}
+          onSave={async (v) => { await onUpdate(item.id, { start: v.start, end: v.end, text: v.text }); setEditing(false) }}
+          onCancel={() => setEditing(false)}
+        />
+      ) : (
+        <p className="segment-text" onDoubleClick={() => setEditing(true)}>{item.text}</p>
+      )}
     </div>
   )
 }
@@ -117,10 +275,17 @@ interface SegmentRowProps {
   onSelect: (index: number) => void
   onSeek: (time: number) => void
   onSave: (index: number, text: string) => Promise<void>
+  reviewed: boolean
+  canReview: boolean
+  played: boolean
+  editRequest: number  // 0이 아니고 값이 바뀌면 편집을 연다
+  onReviewed: (index: number, reviewed: boolean) => void
+  onNoSpeech: (index: number) => Promise<void>
 }
 
 const SegmentRow = memo(function SegmentRow({
   index, segment, editedText, selected, showConfidence, activeTime, onSelect, onSeek, onSave,
+  reviewed, canReview, played, editRequest, onReviewed, onNoSpeech,
 }: SegmentRowProps) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
@@ -139,6 +304,15 @@ const SegmentRow = memo(function SegmentRow({
     onSelect(index)
   }
 
+  const handledEdit = useRef(editRequest)
+  useEffect(() => {
+    if (!editRequest || handledEdit.current === editRequest) return
+    handledEdit.current = editRequest
+    startEdit()
+    // 요청이 새로 왔을 때만 연다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editRequest])
+
   useEffect(() => {
     if (!editing) return
     const ta = textareaRef.current
@@ -155,14 +329,11 @@ const SegmentRow = memo(function SegmentRow({
     ta.style.height = `${ta.scrollHeight}px`
   }, [draft, editing])
 
-  const commit = async (text: string) => {
-    const trimmed = text.trim()
-    if (!trimmed) { setError('빈 텍스트로는 저장할 수 없습니다'); return }
-    if (trimmed === current) { setEditing(false); return }
+  const run = async (action: () => Promise<void>) => {
     setSaving(true)
     setError(null)
     try {
-      await onSave(index, trimmed)
+      await action()
       setEditing(false)
     } catch (e) {
       setError(e instanceof Error ? e.message : '저장 실패')
@@ -171,14 +342,23 @@ const SegmentRow = memo(function SegmentRow({
     }
   }
 
+  const commit = async (text: string) => {
+    const trimmed = text.trim()
+    if (!trimmed) { setError('빈 텍스트로는 저장할 수 없습니다. 말소리가 없으면 [말소리 없음]을 눌러 주세요'); return }
+    if (trimmed === current) { setEditing(false); return }
+    await run(() => onSave(index, trimmed))
+  }
+
+  const noSpeech = editedText === ''
   const meanConfidence = showConfidence && !edited ? meanWordConfidence(segment) : null
-  const flagged = !edited && segment.is_suspicious
+  const flagged = !edited && !reviewed && segment.is_suspicious
   const classes = [
     'segment',
     selected && 'is-selected',
     activeTime !== null && 'is-active',
     flagged && 'is-flagged',
     edited && 'is-edited',
+    reviewed && 'is-reviewed',
     segment.is_filtered && 'is-filtered',
   ].filter(Boolean).join(' ')
 
@@ -193,10 +373,15 @@ const SegmentRow = memo(function SegmentRow({
         )}
         {flagged && <span className="chip chip-risk" title={segment.quality_flags?.map((f) => f.reason).join('\n')}>환각 의심</span>}
         {segment.is_filtered && <span className="chip chip-muted">숨김</span>}
-        {edited && <span className="chip chip-ok">수정됨</span>}
-        {!editing && segment.id && (
-          <button className="icon-button" title="수정" onClick={(e) => { e.stopPropagation(); startEdit() }}>✎</button>
-        )}
+        {edited && <span className="chip chip-ok">{noSpeech ? '말소리 없음' : '수정됨'}</span>}
+        <span className="row-actions">
+          {!editing && segment.id && (
+            <button className="icon-button" title="수정" onClick={(e) => { e.stopPropagation(); startEdit() }}>✎</button>
+          )}
+          {canReview && segment.id && (
+            <ReviewCheck label="맞음" checked={reviewed} played={played} onChange={(v) => onReviewed(index, v)} />
+          )}
+        </span>
       </div>
 
       {editing ? (
@@ -214,6 +399,16 @@ const SegmentRow = memo(function SegmentRow({
           />
           <div className="segment-edit-actions">
             <span className="muted small">Enter 저장 · Esc 취소 · Shift+Enter 줄바꿈</span>
+            {!noSpeech && (
+              <button
+                className="link-button small"
+                disabled={saving}
+                title="말소리가 없는데 AI가 지어낸 구간. 내보내기와 정답에서 빠집니다"
+                onClick={() => void run(() => onNoSpeech(index))}
+              >
+                말소리 없음
+              </button>
+            )}
             {edited && (
               <button className="link-button small" disabled={saving} onClick={() => void commit(segment.text)}>
                 AI 원문으로 되돌리기
@@ -227,7 +422,7 @@ const SegmentRow = memo(function SegmentRow({
         </div>
       ) : (
         <p className="segment-text" onDoubleClick={startEdit}>
-          {edited || !segment.words?.length
+          {noSpeech ? <s className="muted">{segment.text}</s> : edited || !segment.words?.length
             ? current
             : segment.words.map((w, j) => {
               const lead = w.word.match(/^\s*/)?.[0] ?? ''

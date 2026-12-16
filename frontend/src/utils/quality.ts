@@ -24,6 +24,20 @@ export function wordLevel(probability: number): WordLevel {
 /** 사용자가 수정한 텍스트 (세그먼트 id → 텍스트). 수정된 세그먼트는 경고에서 빠진다 */
 export type Edits = Record<string, string>
 
+/** 사용자가 듣고 확인한 구간 id. 수정한 구간과 마찬가지로 경고에서 빠진다 */
+export type Reviewed = ReadonlySet<string>
+
+const NONE: Reviewed = new Set()
+
+function isResolved(seg: TranscriptionSegment, edits: Edits, reviewed: Reviewed): boolean {
+  return isEdited(seg, edits) || (!!seg.id && reviewed.has(seg.id))
+}
+
+/** 말소리가 없다고 표시한 구간 (AI가 지어낸 말) */
+export function isNoSpeech(seg: TranscriptionSegment, edits: Edits): boolean {
+  return isEdited(seg, edits) && edits[seg.id!] === ''
+}
+
 export function isEdited(seg: TranscriptionSegment, edits: Edits): boolean {
   return !!seg.id && seg.id in edits
 }
@@ -42,11 +56,11 @@ export interface ReviewItem {
   level: 'warn' | 'risk'
 }
 
-/** 확인 필요 목록: 환각 의심 구간 + 신뢰도가 매우 낮은 단어 (수정한 구간 제외) */
-export function reviewItems(segments: TranscriptionSegment[], edits: Edits): ReviewItem[] {
+/** 확인 필요 목록: 환각 의심 구간 + 신뢰도가 매우 낮은 단어 (수정하거나 확인한 구간 제외) */
+export function reviewItems(segments: TranscriptionSegment[], edits: Edits, reviewed: Reviewed = NONE): ReviewItem[] {
   const items: ReviewItem[] = []
   segments.forEach((seg, i) => {
-    if (isEdited(seg, edits)) return
+    if (isResolved(seg, edits, reviewed)) return
     if (seg.is_suspicious) {
       const reason = seg.quality_flags?.find((f) => f.severity === 'error')?.reason
         ?? seg.quality_flags?.[0]?.reason
@@ -113,10 +127,10 @@ export function summarize(result: TranscriptionResult, edits: Edits): QualitySum
 }
 
 /** 파형에 표시할 확인 필요 구간 (환각 의심 또는 위험 단어가 있는 세그먼트) */
-export function reviewRegions(segments: TranscriptionSegment[], edits: Edits) {
+export function reviewRegions(segments: TranscriptionSegment[], edits: Edits, reviewed: Reviewed = NONE) {
   return segments
     .map((seg, i) => ({ seg, i }))
-    .filter(({ seg }) => !isEdited(seg, edits)
+    .filter(({ seg }) => !isResolved(seg, edits, reviewed)
       && (seg.is_suspicious || seg.words?.some((w) => w.probability < WORD_RISK)))
     .map(({ seg, i }) => ({
       start: seg.start,
@@ -145,13 +159,15 @@ export function lowWordCount(seg: TranscriptionSegment): number {
 
 /**
  * 들어볼 순서대로 정렬한 세그먼트 번호 목록 (원래 배열은 그대로 둔다).
- * 시간 순서가 아니면 이미 수정한 구간과 단어 신뢰도가 없는 구간은 뒤로 보낸다.
+ * 시간 순서가 아니면 이미 확인했거나 수정한 구간과 단어 신뢰도가 없는 구간은 뒤로 보낸다.
  */
-export function sortedIndices(segments: TranscriptionSegment[], edits: Edits, mode: SortMode): number[] {
+export function sortedIndices(
+  segments: TranscriptionSegment[], edits: Edits, mode: SortMode, reviewed: Reviewed = NONE,
+): number[] {
   const indices = segments.map((_, i) => i)
   if (mode === 'time') return indices
   const group = (s: TranscriptionSegment) => {
-    if (isEdited(s, edits)) return 3
+    if (isResolved(s, edits, reviewed)) return 3
     if (s.is_suspicious) return 0
     return s.words?.length ? 1 : 2
   }

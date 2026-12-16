@@ -10,9 +10,16 @@ import type {
   HealthStatus,
   SegmentEditResponse,
 } from '../types'
+import type { ReviewState, UtteranceInput } from '../types/review'
 import type { ErrorCategory, ErrorTag, TranscriptAnalysis } from '../types/analysis'
 
 const API_BASE = '/api'
+
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+})
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init)
@@ -64,6 +71,40 @@ export const api = {
       throw new Error(body?.detail ?? `저장 실패 (${res.status})`)
     }
     return res.json()
+  },
+
+  /** 말소리가 없는데 AI가 지어낸 구간으로 표시 (AI 원문은 보존) */
+  async markNoSpeech(segmentId: string): Promise<SegmentEditResponse> {
+    return request(`${API_BASE}/transcripts/segments/${segmentId}`, json('PATCH', { no_speech: true }))
+  },
+
+  // Review: 응답은 언제나 갱신된 전체 검수 상태
+  async getReview(transcriptId: string): Promise<ReviewState> {
+    return request(`${API_BASE}/transcripts/${transcriptId}/review`)
+  },
+
+  async setSegmentReviewed(segmentId: string, reviewed: boolean): Promise<ReviewState> {
+    return request(`${API_BASE}/transcripts/segments/${segmentId}/reviewed`, json('PUT', { reviewed }))
+  },
+
+  async setGapReviewed(transcriptId: string, afterIndex: number, reviewed: boolean): Promise<ReviewState> {
+    return request(`${API_BASE}/transcripts/${transcriptId}/gaps/${afterIndex}/reviewed`, json('PUT', { reviewed }))
+  },
+
+  async addUtterance(transcriptId: string, value: UtteranceInput): Promise<ReviewState> {
+    return request(`${API_BASE}/transcripts/${transcriptId}/utterances`, json('POST', value))
+  },
+
+  async updateUtterance(id: string, value: UtteranceInput): Promise<ReviewState> {
+    return request(`${API_BASE}/transcripts/utterances/${id}`, json('PUT', value))
+  },
+
+  async deleteUtterance(id: string): Promise<ReviewState> {
+    return request(`${API_BASE}/transcripts/utterances/${id}`, { method: 'DELETE' })
+  },
+
+  async referenceFromReview(transcriptId: string, overwrite: boolean): Promise<ReviewState> {
+    return request(`${API_BASE}/transcripts/${transcriptId}/reference`, json('POST', { overwrite }))
   },
 
   async transcribeAudio(

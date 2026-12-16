@@ -88,6 +88,7 @@ export interface TranscriptAnalysis {
   filename: string
   model_version: string
   has_reference: boolean
+  reference_source_transcript_id: string | null  // 전사 수정본으로 만든 정답이면 그 전사 id
   reference_updated_at: string | null
   overall: OverallMetrics | null
   profile: FileProfile

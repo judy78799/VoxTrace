@@ -101,6 +101,11 @@ function ReferenceCard({ fileId, data, onSaved }: { fileId: string; data: Transc
               ? `저장됨 · ${new Date(data.reference_updated_at!).toLocaleString('ko-KR')} · 화자 이름·괄호 메모·자모 웃음 표기는 자동으로 뺍니다`
               : '사람이 직접 받아 적은 텍스트를 넣으면 구간별 CER, 단어별 실제 오류, 신뢰도 보정을 볼 수 있습니다'}
           </p>
+          {data.reference_source_transcript_id && (
+            <p className="muted small">
+              전사 수정본으로 만든 정답입니다. AI 결과를 보면서 고친 텍스트라, 처음부터 받아 적은 정답보다 CER이 낮게 나올 수 있습니다.
+            </p>
+          )}
         </div>
         {!open && (
           <button className="btn btn-secondary btn-sm" onClick={() => setOpen(true)}>
