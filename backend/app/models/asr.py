@@ -125,6 +125,7 @@ class ASRModel(BaseModel):
         task: str = "transcribe",
         initial_prompt: Optional[str] = None,
         chunks: Optional[list[tuple[float, float]]] = None,
+        hallucination_silence_threshold: Optional[float] = None,
     ) -> ASRResult:
         """
         음성 파일을 텍스트로 변환
@@ -141,6 +142,7 @@ class ASRModel(BaseModel):
             task: "transcribe" (전사) 또는 "translate" (번역)
             initial_prompt: 참석자 이름, 전문 용어 등 (선택)
             chunks: 원본 기준 (start, end) 초 단위 음성 조각. None이면 파일 전체
+            hallucination_silence_threshold: 실험용으로 기본값(2.0초)을 바꿀 때만 준다
 
         Returns:
             ASRResult with segments and metadata
@@ -150,6 +152,9 @@ class ASRModel(BaseModel):
 
         start_time = time.time()
         prompt = initial_prompt.strip() if initial_prompt and initial_prompt.strip() else None
+        options = dict(DECODE_OPTIONS)
+        if hallucination_silence_threshold is not None:
+            options["hallucination_silence_threshold"] = hallucination_silence_threshold
 
         print(f"\n{'='*60}")
         print(f"🎤 ASR Transcription Started")
@@ -177,7 +182,7 @@ class ASRModel(BaseModel):
                     language=language,
                     task=task,
                     initial_prompt=prompt,
-                    **DECODE_OPTIONS,
+                    **options,
                 )
                 detected_language = result.get("language", detected_language)
                 for seg in result["segments"]:
@@ -218,7 +223,7 @@ class ASRModel(BaseModel):
                 segments=segments,
                 language=detected_language,
                 processing_time=processing_time,
-                decode_config=self.decode_config(language, task, windows if chunks is not None else None),
+                decode_config=self.decode_config(language, task, windows if chunks is not None else None, options),
             )
 
         except Exception as e:
@@ -230,6 +235,7 @@ class ASRModel(BaseModel):
         language: str,
         task: str,
         chunks: Optional[list[tuple[float, float]]],
+        options: Optional[dict] = None,
     ) -> dict:
         """전사를 재현하는 데 필요한 설정 (프롬프트 본문은 별도 컬럼에 저장)"""
         try:
@@ -241,7 +247,7 @@ class ASRModel(BaseModel):
             "mlx_whisper_version": mlx_version,
             "language": language,
             "task": task,
-            **{k: v for k, v in DECODE_OPTIONS.items() if k != "verbose"},
+            **{k: v for k, v in (options or DECODE_OPTIONS).items() if k != "verbose"},
             "chunked": chunks is not None,
             "chunk_count": len(chunks) if chunks is not None else 1,
         }

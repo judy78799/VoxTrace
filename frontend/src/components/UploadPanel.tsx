@@ -10,6 +10,9 @@ export interface TranscribeOptions {
   enableVad: boolean
   enableAutoFilter: boolean
   initialPrompt: string
+  /** 통제 실험용. 비우면 서버 기본값 (VAD 0.2, 환각 침묵 2.0초) */
+  vadThreshold?: number | null
+  hallucinationSilenceThreshold?: number | null
 }
 
 interface UploadPanelProps {
@@ -146,7 +149,7 @@ export function UploadPanel({ busy, error, onStart }: UploadPanelProps) {
   )
 }
 
-function Toggle({ checked, onChange, title, hint }: {
+export function Toggle({ checked, onChange, title, hint }: {
   checked: boolean
   onChange: (v: boolean) => void
   title: string

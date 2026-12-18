@@ -117,3 +117,31 @@ class TranscriptSummary(BaseModel):
     cer: Optional[float] = None  # AI 원문 기준, 정답이 없으면 None
     has_word_confidence: bool  # 2026-12-15 이전 전사는 단어 확률이 저장되지 않았다
     audio_available: bool
+
+
+class RunSettings(BaseModel):
+    """전사할 때 쓴 설정 (다시 전사·실행 비교용). 기록이 없으면 None"""
+
+    known: bool  # False = 2026-12-14 이전 전사라 디코딩 설정이 저장되지 않음
+    enable_vad: Optional[bool] = None
+    vad_threshold: Optional[float] = None
+    hallucination_silence_threshold: Optional[float] = None
+    enable_enhancement: bool
+    initial_prompt: Optional[str] = None  # 이 컴퓨터의 DB에만 있음
+
+
+class RunSummary(BaseModel):
+    """같은 녹음의 전사 한 번 (통제 실험 비교표의 한 줄). 지표는 AI 원문 기준"""
+
+    transcript_id: str
+    created_at: datetime
+    model_version: str
+    settings: RunSettings
+    segment_count: int
+    processing_time: Optional[float]
+    cer: Optional[float] = None
+    swer: Optional[float] = None
+    substitutions: Optional[int] = None
+    deletions: Optional[int] = None
+    insertions: Optional[int] = None
+    missed_chars: Optional[int] = None  # 구간 사이에서 통째로 빠진 정답 글자

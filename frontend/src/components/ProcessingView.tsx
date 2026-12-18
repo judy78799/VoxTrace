@@ -26,11 +26,12 @@ interface ProcessingViewProps {
   error: string | null
   onRetry: () => void
   onCancel: () => void
+  cancelLabel?: string
 }
 
 const BARS = 48
 
-export function ProcessingView({ filename, step, progress, error, onRetry, onCancel }: ProcessingViewProps) {
+export function ProcessingView({ filename, step, progress, error, onRetry, onCancel, cancelLabel = '다른 파일 고르기' }: ProcessingViewProps) {
   const stage = stageOf(step)
 
   return (
@@ -55,7 +56,7 @@ export function ProcessingView({ filename, step, progress, error, onRetry, onCan
             <div className="alert alert-error">{error}</div>
             <div className="processing-actions">
               <button className="btn btn-primary" onClick={onRetry}>다시 시도</button>
-              <button className="btn btn-ghost" onClick={onCancel}>다른 파일 고르기</button>
+              <button className="btn btn-ghost" onClick={onCancel}>{cancelLabel}</button>
             </div>
           </>
         ) : (

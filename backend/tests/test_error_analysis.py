@@ -48,3 +48,27 @@ def test_snr_estimate_tracks_signal_level():
     f = acoustic_features(tone, 0.0, 1.0, noise_power=float((noise ** 2).mean()))
     assert 14 < f.snr_db < 20  # 신호 전력 0.005 / 잡음 0.0001 → 약 17 dB
     assert f.hf_ratio < 0.2  # 300Hz 톤은 고주파가 거의 없음
+
+
+def test_guess_follows_the_dominant_error_kind():
+    from app.evaluation.error_analysis import SegmentErrors, guess_error_type
+
+    assert guess_error_type(SegmentErrors(correct=5, insertions=1), 6) is None  # 오류 1자는 추정 안 함
+    g = guess_error_type(SegmentErrors(insertions=5), 5)
+    assert g.category == "hallucination" and not g.mixed
+    assert guess_error_type(SegmentErrors(correct=3, deletions=6, substitutions=1), 4).category == "omission"
+    assert guess_error_type(SegmentErrors(correct=3, substitutions=4), 7).category == "acoustic"
+    g = guess_error_type(SegmentErrors(correct=3, substitutions=2, deletions=2, insertions=1), 6)
+    assert g.mixed and g.category == "acoustic"  # 동점은 잘못 들음
+    # 길이가 다른 단어로 잘못 들음: 치환 3 · 추가 3은 지어냄이 아니다
+    g = guess_error_type(SegmentErrors(correct=10, substitutions=3, insertions=3), 16)
+    assert g.category == "acoustic" and not g.mixed
+    assert guess_error_type(SegmentErrors(correct=10, substitutions=2, insertions=3), 15).category == "hallucination"
+
+
+def test_hallucinated_segment_is_guessed_from_alignment():
+    from app.evaluation.error_analysis import guess_error_type
+
+    res = align_reference("안녕하세요", ["안녕하세요", "감사합니다"], [None, None])
+    assert guess_error_type(res.segments[0], 5) is None
+    assert guess_error_type(res.segments[1], 5).category == "hallucination"

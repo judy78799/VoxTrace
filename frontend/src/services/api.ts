@@ -10,6 +10,8 @@ import type {
   HealthStatus,
   SegmentEditResponse,
   TranscriptSummary,
+  RunSettings,
+  RunSummary,
 } from '../types'
 import type { ReviewState, UtteranceInput } from '../types/review'
 import type { ErrorCategory, ErrorTag, TranscriptAnalysis } from '../types/analysis'
@@ -62,6 +64,16 @@ export const api = {
   /** 저장된 전사를 다시 연다 (전사 직후 결과와 같은 모양) */
   async getTranscriptResult(transcriptId: string): Promise<TranscriptionResult> {
     return request(`${API_BASE}/transcripts/${transcriptId}/result`)
+  },
+
+  /** 이 전사를 만들 때 쓴 설정 (다시 전사 창의 기본값) */
+  async getRunSettings(transcriptId: string): Promise<RunSettings> {
+    return request(`${API_BASE}/transcripts/${transcriptId}/settings`)
+  },
+
+  /** 같은 녹음의 모든 전사를 같은 정답으로 비교 (오래된 순) */
+  async listRuns(transcriptId: string): Promise<RunSummary[]> {
+    return request(`${API_BASE}/transcripts/${transcriptId}/runs`)
   },
 
   spectrogramUrl(fileId: string): string {

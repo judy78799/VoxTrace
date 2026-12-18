@@ -174,7 +174,7 @@ class SegmentErrorTag(Base):
 
     segment_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     transcript_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    category: Mapped[str] = mapped_column(String(30), nullable=False)  # acoustic, hallucination, oov, particle, other
+    category: Mapped[str] = mapped_column(String(30), nullable=False)  # acoustic, hallucination, omission, oov, particle, other
     note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 

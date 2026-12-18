@@ -73,3 +73,51 @@ async def test_list_and_reopen(tmp_path):
         assert r["vad_analysis"] is None and r["initial_prompt_used"] is None and not r["audio_available"]
         assert (await c.get("/t/none/result")).status_code == 404
     await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_runs_compare_against_the_same_reference(tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/t.db")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def override():
+        async with maker() as s:
+            yield s
+
+    async with maker() as s:
+        s.add(AudioFile(id="f", project_id="p", filename="a.wav", original_path=str(tmp_path / "a.wav"),
+                        duration=10.0, format="wav", size_bytes=1))
+        s.add(ReferenceText(audio_file_id="f", text="홍길동: 안녕하세요 네 반갑습니다"))
+        s.add(Transcript(id="base", audio_file_id="f", model_name="mlx-whisper", model_version="v", language="ko",
+                         processing_time=3.0, created_at=datetime(2026, 12, 16), initial_prompt="회의",
+                         decode_options={"hallucination_silence_threshold": 2.0, "vad": {"threshold": 0.2}}))
+        s.add(Transcript(id="exp", audio_file_id="f", model_name="mlx-whisper", model_version="v", language="ko",
+                         processing_time=2.0, created_at=datetime(2026, 12, 17),
+                         decode_options={"hallucination_silence_threshold": 1.0, "vad": None}))
+        s.add(Transcript(id="old", audio_file_id="f", model_name="mlx-whisper", model_version="v", language="ko",
+                         processing_time=1.0, created_at=datetime(2026, 11, 1)))
+        for tid, texts in {"base": ["안녕하세요", "반갑습니다"], "exp": ["안녕하세요 네 반갑습니다"], "old": []}.items():
+            for i, text in enumerate(texts):
+                s.add(TranscriptSegment(id=f"{tid}{i}", transcript_id=tid, start_time=i, end_time=i + 0.5,
+                                        original_text=text, segment_index=i))
+        await s.commit()
+
+    app = FastAPI()
+    app.include_router(library.router, prefix="/t")
+    app.dependency_overrides[get_db] = override
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://x") as c:
+        st = (await c.get("/t/base/settings")).json()
+        assert st == {"known": True, "enable_vad": True, "vad_threshold": 0.2, "hallucination_silence_threshold": 2.0,
+                      "enable_enhancement": False, "initial_prompt": "회의"}
+        st = (await c.get("/t/old/settings")).json()
+        assert st["known"] is False and st["enable_vad"] is None
+
+        old, base, exp = (await c.get("/t/exp/runs")).json()  # 오래된 순
+        assert [old["transcript_id"], base["transcript_id"], exp["transcript_id"]] == ["old", "base", "exp"]
+        assert base["deletions"] == 1 and base["missed_chars"] == 1  # "네"가 구간 사이에서 빠짐
+        assert exp["cer"] == 0 and exp["settings"]["enable_vad"] is False
+        assert old["cer"] == 1.0 and old["segment_count"] == 0
+        assert (await c.get("/t/none/runs")).status_code == 404
+    await engine.dispose()

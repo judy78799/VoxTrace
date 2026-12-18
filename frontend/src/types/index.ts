@@ -116,6 +116,32 @@ export interface TranscriptSummary {
   audio_available: boolean
 }
 
+/** 전사할 때 쓴 설정 (backend RunSettings). 기록이 없으면 null */
+export interface RunSettings {
+  known: boolean  // false = 2026-12-14 이전 전사라 디코딩 설정이 저장되지 않음
+  enable_vad: boolean | null
+  vad_threshold: number | null
+  hallucination_silence_threshold: number | null
+  enable_enhancement: boolean
+  initial_prompt: string | null
+}
+
+/** 같은 녹음의 전사 한 번 (backend RunSummary). 지표는 AI 원문 기준, 정답이 없으면 null */
+export interface RunSummary {
+  transcript_id: string
+  created_at: string
+  model_version: string
+  settings: RunSettings
+  segment_count: number
+  processing_time: number | null
+  cer: number | null
+  swer: number | null
+  substitutions: number | null
+  deletions: number | null
+  insertions: number | null
+  missed_chars: number | null
+}
+
 export interface SegmentEditResponse {
   segment_id: string
   original_text: string

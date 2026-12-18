@@ -37,6 +37,9 @@ class TranscriptionRequest(BaseModel):
         max_length=1000,
         description="참석자 이름, 전문 용어 등. 모든 음성 조각에 적용 (프롬프트 문구가 출력에 새어 나올 수 있음)",
     )
+    # 통제 실험용. 비우면 기본값 (VAD 0.2, 환각 침묵 2.0초). 실제 값은 transcripts.decode_options에 남는다
+    vad_threshold: Optional[float] = Field(None, ge=0.05, le=0.95)
+    hallucination_silence_threshold: Optional[float] = Field(None, ge=0.5, le=10.0)
 
 
 class QualityFlag(BaseModel):

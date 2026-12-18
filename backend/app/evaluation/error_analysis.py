@@ -203,3 +203,53 @@ def span_text(cleaned: str, positions: list[int]) -> str:
     if not positions:
         return ""
     return " ".join(cleaned[min(positions): max(positions) + 1].split())
+
+
+# ---------------------------------------------------------------------------
+# 오류 유형 추정 (사람이 들어서 확인하기 전의 출발점)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class ErrorGuess:
+    category: str  # hallucination | omission | acoustic (ErrorCategory의 일부)
+    reason: str
+    mixed: bool  # 가장 많은 종류가 오류의 절반이 안 됨 → 약한 추정
+
+
+GUESS_MIN_ERRORS = 2
+
+
+def guess_error_type(err: SegmentErrors, hyp_chars: int) -> Optional[ErrorGuess]:
+    """
+    구간의 S/D/I 중 가장 많은 종류로 오류 유형을 추정한다.
+
+    - 삽입(I)이 많으면 정답에 없는 말을 쓴 것 → 지어냄(환각·반복)
+    - 삭제(D)가 많으면 한 말을 안 쓴 것 → 빠뜨림
+    - 치환(S)이 많으면 다른 글자로 쓴 것 → 잘못 들음(음향적 혼동)
+
+    정렬은 글자 순서만 보므로 지어낸 문장 옆의 누락이 치환으로 잡히는 등 틀릴 수 있다.
+    고유명사·조사 탈락은 글자 수만으로 구분할 수 없어 추정하지 않는다.
+    """
+    s, d, i = err.substitutions, err.deletions, err.insertions
+    total = s + d + i
+    if total < GUESS_MIN_ERRORS:
+        return None
+    if err.ref_chars == 0:
+        return ErrorGuess("hallucination", f"전사 {hyp_chars}자에 대응하는 정답이 없음", False)
+    counts = f"치환 {s} · 빠짐 {d} · 추가 {i}"
+    # 길이가 다른 단어로 잘못 들으면 치환과 함께 추가·빠짐이 생긴다 (예: 결재 → 결제해 = 치환 1 · 추가 1).
+    # 그래서 추가·빠짐은 오류의 절반을 넘을 때만 그 유형으로 보고, 나머지는 많은 쪽을 고르되 동점이면 잘못 들음
+    if i * 2 > total:
+        top, n = "hallucination", i
+    elif d * 2 > total:
+        top, n = "omission", d
+    else:
+        top, n = max([("acoustic", s), ("omission", d), ("hallucination", i)], key=lambda x: x[1])
+    mixed = n * 2 < total
+    if top == "hallucination":
+        reason = f"전사 {hyp_chars}자 중 {i}자가 정답에 없음"
+    elif top == "omission":
+        reason = f"정답 {err.ref_chars}자 중 {d}자를 안 씀"
+    else:
+        reason = f"정답 {err.ref_chars}자 중 {s}자를 다른 글자로 씀"
+    return ErrorGuess(top, f"{reason} ({counts}{', 섞여 있음' if mixed else ''})", mixed)

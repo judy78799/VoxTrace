@@ -6,21 +6,24 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../services/api'
-import type { ErrorCategory, SegmentAnalysis, TranscriptAnalysis } from '../../types/analysis'
+import type { RunSummary } from '../../types'
+import type { ErrorCategory, GuessCategory, SegmentAnalysis, TranscriptAnalysis } from '../../types/analysis'
 import { formatPercent, formatTime } from '../../utils/format'
 import {
-  CATEGORY_META, CATEGORY_ORDER, analysisMarkdown, calibration, computeSlice, metricOf,
+  CATEGORY_META, CATEGORY_ORDER, GUESS_ORDER, analysisMarkdown, calibration, computeSlice, guessCounts, metricOf,
   sliceDefs, thresholdStats, type SliceMetric,
 } from '../../utils/slices'
+import { runsMarkdown, settingsDiff } from '../../utils/runs'
 
 interface AnalysisViewProps {
   transcriptId: string
   fileId: string
   spectrogram?: string | null
   onJump: (segmentIndex: number | null, time: number) => void
+  onRetranscribe: () => void
 }
 
-export function AnalysisView({ transcriptId, fileId, spectrogram, onJump }: AnalysisViewProps) {
+export function AnalysisView({ transcriptId, fileId, spectrogram, onJump, onRetranscribe }: AnalysisViewProps) {
   const [data, setData] = useState<TranscriptAnalysis | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -57,7 +60,7 @@ export function AnalysisView({ transcriptId, fileId, spectrogram, onJump }: Anal
       <ProfileSection data={data} spectrogram={spectrogram} />
       <SliceSection data={data} />
       <WorstKSection data={data} onJump={onJump} onTagChange={updateTag} />
-      <ExportSection data={data} />
+      <ExperimentSection data={data} onRetranscribe={onRetranscribe} />
     </div>
   )
 }
@@ -350,6 +353,7 @@ function WorstKSection({ data, onJump, onTagChange }: {
   const [sort, setSort] = useState<SortKey>(data.has_reference ? 'errors' : 'risk')
   const [k, setK] = useState(30)
   const [untaggedOnly, setUntaggedOnly] = useState(false)
+  const [guessFilter, setGuessFilter] = useState<GuessCategory | 'all'>('all')
   useEffect(() => { setSort(data.has_reference ? 'errors' : 'risk') }, [data.has_reference])
 
   const ranked = useMemo(() => {
@@ -361,9 +365,10 @@ function WorstKSection({ data, onJump, onTagChange }: {
     return [...data.segments]
       .filter((s) => (sort === 'risk' ? true : (s.errors ?? 0) > 0))
       .filter((s) => !untaggedOnly || !s.tag)
+      .filter((s) => guessFilter === 'all' || s.guess?.category === guessFilter)
       .sort((a, b) => score(b) - score(a))
       .slice(0, k)
-  }, [data.segments, sort, k, untaggedOnly])
+  }, [data.segments, sort, k, untaggedOnly, guessFilter])
 
   const tagged = data.segments.filter((s) => s.tag)
   const counts = CATEGORY_ORDER.map((c) => ({ c, n: tagged.filter((s) => s.tag!.category === c).length }))
@@ -384,10 +389,19 @@ function WorstKSection({ data, onJump, onTagChange }: {
         <select value={k} onChange={(e) => setK(Number(e.target.value))}>
           {[10, 30, 50, 100].map((n) => <option key={n} value={n}>상위 {n}</option>)}
         </select>
+        {data.has_reference && (
+          <select value={guessFilter} onChange={(e) => setGuessFilter(e.target.value as GuessCategory | 'all')} aria-label="자동 추정 유형으로 거르기">
+            <option value="all">추정 유형 전체</option>
+            {GUESS_ORDER.map((c) => <option key={c} value={c}>추정: {CATEGORY_META[c].label}</option>)}
+          </select>
+        )}
         <label className="check"><input type="checkbox" checked={untaggedOnly} onChange={(e) => setUntaggedOnly(e.target.checked)} />태그 안 한 것만</label>
       </StepHead>
 
+      {data.has_reference && <GuessSummary segments={data.segments} />}
+
       <div className="taxonomy">
+        <div className="taxonomy-title">직접 들은 결과 <span className="muted small">아래 구간을 듣고 붙인 유형</span></div>
         <div className="taxonomy-bar" role="img" aria-label="오류 유형 분포">
           {tagged.length === 0 ? (
             <span className="taxonomy-empty muted small">아직 태그가 없습니다. 아래 구간을 들어 보고 유형을 고르세요.</span>
@@ -507,6 +521,18 @@ function WorstItem({ rank, seg, hasRef, onJump, onTagChange }: {
           </div>
         )}
       </div>
+      {seg.guess && (
+        <div className="guess-line">
+          <span className={`guess-chip ${seg.guess.mixed ? 'weak' : ''}`} style={{ '--tag-color': CATEGORY_META[seg.guess.category].color } as React.CSSProperties}>
+            추정: {CATEGORY_META[seg.guess.category].label}{seg.guess.mixed ? ' (약함)' : ''}
+          </span>
+          <span className="muted small">{seg.guess.reason}</span>
+          {!seg.tag && (
+            <button className="link-button small" disabled={busy} onClick={() => choose(seg.guess!.category)}>들어 보니 맞음</button>
+          )}
+          {seg.tag && seg.tag.category !== seg.guess.category && <span className="muted small">· 직접 고른 유형과 다름</span>}
+        </div>
+      )}
       <div className="worst-tags">
         {CATEGORY_ORDER.map((c) => (
           <button
@@ -535,27 +561,132 @@ function WorstItem({ rank, seg, hasRef, onJump, onTagChange }: {
   )
 }
 
-/* ───────────── 4단계: 실험노트 ───────────── */
+/* ───────────── 자동 추정 요약 ───────────── */
 
-function ExportSection({ data }: { data: TranscriptAnalysis }) {
-  const [copied, setCopied] = useState(false)
+function GuessSummary({ segments }: { segments: SegmentAnalysis[] }) {
+  const counts = guessCounts(segments)
+  const chars = counts.reduce((a, g) => a + g.chars, 0)
+  const n = counts.reduce((a, g) => a + g.n, 0)
+  const top = [...counts].sort((a, b) => b.chars - a.chars)[0]
+  if (!n) return null
+  return (
+    <div className="taxonomy">
+      <div className="taxonomy-title">
+        자동 추정 <span className="muted small">오류 2자 이상인 {n}개 구간을 S·D·I 중 많은 쪽으로 분류 · 들어서 확인하기 전의 출발점</span>
+      </div>
+      <div className="taxonomy-bar" role="img" aria-label="자동 추정 오류 유형 분포 (오류 글자 기준)">
+        {counts.filter((g) => g.chars).map((g) => (
+          <span
+            key={g.c}
+            className="taxonomy-seg"
+            style={{ flexGrow: g.chars, background: CATEGORY_META[g.c].color }}
+            data-tip={`${CATEGORY_META[g.c].label} ${g.n}개 구간 · ${g.chars}자 (${formatPercent(g.chars / chars)})`}
+          />
+        ))}
+      </div>
+      <div className="taxonomy-legend">
+        {counts.map((g) => (
+          <span key={g.c} className="legend-item">
+            <span className="legend-dot" style={{ background: CATEGORY_META[g.c].color }} />
+            {CATEGORY_META[g.c].label} <strong>{g.n}</strong>구간 · {g.chars}자
+          </span>
+        ))}
+      </div>
+      <p className="taxonomy-hint">
+        오류 글자가 가장 많은 추정 유형: <strong>{CATEGORY_META[top.c].label}</strong> ({formatPercent(top.chars / chars)}) → {CATEGORY_META[top.c].action}
+      </p>
+      <p className="muted small">
+        글자 순서만 맞춰 본 추정이라 틀릴 수 있습니다. 예를 들어 정답에 "어", "음" 같은 군말을 적지 않았다면 AI가 받아 적은 군말이 지어냄으로 잡힙니다.
+        고유명사·조사 탈락은 글자 수로 구분할 수 없어 직접 들어야 합니다. 위 목록에서 추정 유형으로 걸러 몇 개 들어 보고, 맞으면 [들어 보니 맞음]을 누르세요.
+      </p>
+    </div>
+  )
+}
+
+/* ───────────── 4단계: 가설 → 통제 실험 ───────────── */
+
+function ExperimentSection({ data, onRetranscribe }: { data: TranscriptAnalysis; onRetranscribe: () => void }) {
+  const [runs, setRuns] = useState<RunSummary[] | null>(null)
+  const [runsError, setRunsError] = useState<string | null>(null)
+  const [copied, setCopied] = useState<'analysis' | 'runs' | null>(null)
   const metric: SliceMetric = data.has_reference ? 'cer' : 'lowconf'
-  const copy = async () => {
-    await navigator.clipboard.writeText(analysisMarkdown(data, metric))
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+
+  useEffect(() => {
+    api.listRuns(data.transcript_id).then(setRuns).catch((e) => setRunsError(e instanceof Error ? e.message : '실행 목록을 불러오지 못했습니다'))
+  }, [data.transcript_id, data.reference_updated_at])
+
+  const copy = async (what: 'analysis' | 'runs') => {
+    await navigator.clipboard.writeText(what === 'analysis' ? analysisMarkdown(data, metric) : runsMarkdown(runs ?? [], data.transcript_id))
+    setCopied(what)
+    setTimeout(() => setCopied(null), 2000)
   }
+
+  const base = runs?.find((r) => r.transcript_id === data.transcript_id)
+
   return (
     <section className="an-section an-export">
       <StepHead
         n={4}
         title="가설 → 통제 실험"
-        desc="가장 많은 오류 유형 하나로 가설을 세우고, 변수 하나만 바꿔 다시 전사한 뒤 이 화면의 숫자를 전후로 비교합니다."
-      />
+        desc="가장 많은 오류 유형에 맞는 설정 하나만 바꿔 다시 전사하고, 같은 정답으로 CER을 비교합니다. 같은 설정도 실행마다 조금씩 달라지니 두 번씩 돌려 보세요."
+      >
+        <button className="btn btn-primary btn-sm" onClick={onRetranscribe}>다시 전사</button>
+      </StepHead>
+
+      <div className="an-card">
+        <h4>실행 비교 <span className="muted small">이 녹음의 모든 전사 · 기준 = 지금 열린 전사</span></h4>
+        {runsError && <div className="field-error">{runsError}</div>}
+        {!runs && !runsError && <p className="muted small">불러오는 중…</p>}
+        {runs && (
+          <div className="table-scroll">
+            <table className="runs-table">
+              <thead>
+                <tr>
+                  <th>전사한 때</th><th>기준 대비 바뀐 설정</th><th>CER</th><th>sWER</th>
+                  <th title="치환 / 빠짐 / 추가">S / D / I</th><th>구간 사이 누락</th><th>구간 수</th><th>처리 시간</th><th />
+                </tr>
+              </thead>
+              <tbody>
+                {runs.map((r) => {
+                  const current = r.transcript_id === data.transcript_id
+                  const diff = base && !current ? settingsDiff(base.settings, r.settings) : null
+                  const delta = !current && base?.cer != null && r.cer != null ? r.cer - base.cer : null
+                  return (
+                    <tr key={r.transcript_id} className={current ? 'is-current' : ''}>
+                      <td className="mono">{new Date(r.created_at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</td>
+                      <td>{current ? <strong>기준 (지금 전사)</strong> : diff === null ? <span className="muted">설정 기록 없음</span> : diff.length ? diff.join(', ') : <span className="muted">같음</span>}</td>
+                      <td className="mono">
+                        {formatPercent(r.cer, 1)}
+                        {delta !== null && (
+                          <span className={`runs-delta ${delta < 0 ? 'better' : delta > 0 ? 'worse' : ''}`}>
+                            {delta > 0 ? '+' : delta < 0 ? '−' : '±'}{Math.abs(delta * 100).toFixed(1)}%p
+                          </span>
+                        )}
+                      </td>
+                      <td className="mono">{formatPercent(r.swer, 1)}</td>
+                      <td className="mono">{r.substitutions === null ? '–' : `${r.substitutions} / ${r.deletions} / ${r.insertions}`}</td>
+                      <td className="mono">{r.missed_chars === null ? '–' : `${r.missed_chars}자`}</td>
+                      <td className="mono">{r.segment_count}</td>
+                      <td className="mono">{r.processing_time !== null ? `${r.processing_time.toFixed(0)}초` : '–'}</td>
+                      <td>{!current && <a className="link-button small" href={`#/t/${r.transcript_id}`}>열기</a>}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {runs && runs.length === 1 && (
+          <p className="muted small">아직 이 녹음의 전사가 하나뿐입니다. [다시 전사]로 설정 하나를 바꾼 전사를 만들면 여기에 나란히 나옵니다.</p>
+        )}
+        {runs && !data.has_reference && <p className="muted small">정답 텍스트를 넣으면 CER로 비교할 수 있습니다.</p>}
+      </div>
+
       <div className="an-export-body">
-        <button className="btn btn-primary btn-sm" onClick={copy}>{copied ? '복사됨' : '분석 요약을 Markdown으로 복사'}</button>
+        <button className="btn btn-secondary btn-sm" onClick={() => copy('analysis')}>{copied === 'analysis' ? '복사됨' : '분석 요약을 Markdown으로 복사'}</button>
+        <button className="btn btn-secondary btn-sm" disabled={!runs || runs.length < 2} onClick={() => copy('runs')}>{copied === 'runs' ? '복사됨' : '실행 비교 표 복사'}</button>
         <span className="muted small">
-          숫자만 복사합니다 (파일명·전사 문장 제외). 실험노트 틀: <code>docs/2026-12-15-experiment-note-template.md</code>
+          숫자만 복사합니다 (파일명·전사 문장·용어 목록 내용 제외). 실험노트 틀: <code>docs/2026-12-15-experiment-note-template.md</code>
         </span>
       </div>
     </section>

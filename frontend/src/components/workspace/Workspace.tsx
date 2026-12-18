@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../services/api'
 import type { TranscriptionResult } from '../../types'
+import type { TranscribeOptions } from '../UploadPanel'
 import type { ReviewState, UtteranceInput } from '../../types/review'
 import { downloadExport, type ExportFormat } from '../../utils/export'
 import { formatTime } from '../../utils/format'
@@ -14,12 +15,14 @@ import { StatusDot } from '../StatusDot'
 import { AnalysisView } from './AnalysisView'
 import { Inspector } from './Inspector'
 import { PlayerBar } from './PlayerBar'
+import { RetranscribeDialog } from './RetranscribeDialog'
 import { ReviewPanel } from './ReviewPanel'
 import { TranscriptEditor } from './TranscriptEditor'
 
 interface WorkspaceProps {
   result: TranscriptionResult
   onHome: () => void
+  onRetranscribe: (options: TranscribeOptions) => void
 }
 
 /** 검수 중인 곳: 전사 구간(index) 또는 빈 곳(after_index) */
@@ -31,7 +34,8 @@ const STOP_PAD_SEC = 0.15
 
 export type Variant = 'original' | 'enhanced'
 
-export function Workspace({ result, onHome }: WorkspaceProps) {
+export function Workspace({ result, onHome, onRetranscribe }: WorkspaceProps) {
+  const [retranscribing, setRetranscribing] = useState(false)
   const audioRef = useRef<HTMLAudioElement>(null)
   const resumeRef = useRef<{ time: number; play: boolean } | null>(null)
   const [edits, setEdits] = useState<Edits>(() => savedEdits(result.segments))
@@ -214,7 +218,7 @@ export function Workspace({ result, onHome }: WorkspaceProps) {
   const onKeyRef = useRef<(e: KeyboardEvent) => void>(() => {})
   onKeyRef.current = (e) => {
     const el = e.target as HTMLElement
-    if (el.closest('input, textarea, select, [contenteditable="true"]')) return
+    if (el.closest('input, textarea, select, [contenteditable="true"], dialog')) return
     if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
     const audio = audioRef.current
     if (!audio) return
@@ -253,7 +257,7 @@ export function Workspace({ result, onHome }: WorkspaceProps) {
     if (e.detail === 0) return
     setTimeout(() => {
       const el = document.activeElement
-      if (el instanceof HTMLElement && el.matches('button, input[type="checkbox"]')) el.blur()
+      if (el instanceof HTMLElement && el.matches('button, input[type="checkbox"]') && !el.closest('dialog')) el.blur()
     }, 0)
   }
 
@@ -290,6 +294,14 @@ export function Workspace({ result, onHome }: WorkspaceProps) {
             }}
           />
           <ExportMenu onExport={(f) => downloadExport(result, edits, { reviewed, added: review?.added ?? [] }, f)} />
+          <button
+            className="btn btn-secondary btn-sm"
+            disabled={!result.transcript_id || !audioAvailable}
+            title={audioAvailable ? '같은 녹음을 설정만 바꿔 다시 전사합니다' : '원본 녹음 파일이 없어 다시 전사할 수 없습니다'}
+            onClick={() => setRetranscribing(true)}
+          >
+            다시 전사
+          </button>
           <button className="btn btn-ghost btn-sm" onClick={onHome}>처음 화면</button>
           <StatusDot />
         </div>
@@ -343,6 +355,7 @@ export function Workspace({ result, onHome }: WorkspaceProps) {
             transcriptId={result.transcript_id}
             fileId={result.file_id}
             spectrogram={result.signal_analysis?.spectrogram_base64}
+            onRetranscribe={() => setRetranscribing(true)}
             onJump={(index, time) => {
               if (index !== null) select(index)
               seek(time)
@@ -412,6 +425,16 @@ export function Workspace({ result, onHome }: WorkspaceProps) {
         onSeek={(t) => seek(t, false)}
         onRegionClick={(i) => selectSegment(i)}
       />
+      {retranscribing && result.transcript_id && (
+        <RetranscribeDialog
+          transcriptId={result.transcript_id}
+          onClose={() => setRetranscribing(false)}
+          onStart={(opts) => {
+            audioRef.current?.pause()
+            onRetranscribe(opts)
+          }}
+        />
+      )}
     </div>
   )
 }

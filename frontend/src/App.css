@@ -620,3 +620,43 @@ kbd {
 @media (max-width: 1180px) {
   .ws-analysis { grid-column: 1 / -1; }
 }
+
+/* ───────── 자동 추정 오류 유형 ───────── */
+.taxonomy-title { font-weight: 600; font-size: 13px; color: var(--text-strong); }
+.taxonomy-title .small { font-weight: 400; margin-left: 6px; }
+.guess-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.guess-chip {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 4px; font-size: 12px;
+  border: 1px solid var(--tag-color); color: var(--text);
+}
+.guess-chip::before { content: ''; width: 8px; height: 8px; border-radius: 2px; background: var(--tag-color); margin-right: 6px; }
+.guess-chip.weak { border-style: dashed; color: var(--muted); }
+
+/* ───────── 실행 비교 ───────── */
+.table-scroll { overflow-x: auto; }
+.runs-table { width: 100%; border-collapse: collapse; font-size: 12px; white-space: nowrap; }
+.runs-table th { text-align: left; font-weight: 600; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--border-strong); }
+.runs-table td { padding: 8px; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.runs-table tr.is-current td { background: var(--accent-soft); }
+.runs-delta { margin-left: 6px; font-size: 11px; color: var(--muted); }
+.runs-delta.better { color: var(--ok); }
+.runs-delta.worse { color: var(--risk); }
+
+/* ───────── 다시 전사 창 ───────── */
+.dialog {
+  width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 32px); margin: auto; padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius);
+  background: var(--panel); color: var(--text);
+}
+.dialog::backdrop { background: rgba(2, 6, 23, 0.7); }
+.dialog-body { display: flex; flex-direction: column; gap: 14px; padding: 20px 22px; }
+.dialog-body h2 { font-size: 16px; color: var(--text-strong); }
+.dialog-fields { display: flex; flex-direction: column; gap: 14px; }
+.field-inline input[type='number'] {
+  width: 120px; height: 30px; padding: 0 8px; border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong); background: var(--panel-2); color: var(--text); font-family: var(--mono);
+}
+.field-inline input:disabled { opacity: 0.4; }
+.dialog-diff { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--raised); font-size: 13px; }
+.dialog-diff.warn { background: rgba(251, 146, 60, 0.12); color: #fed7aa; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.dialog .alert:not(.alert-error) { background: var(--raised); }

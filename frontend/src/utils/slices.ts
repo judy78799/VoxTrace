@@ -4,7 +4,7 @@
  * 정답이 있으면 CER(구간 합: 오류 글자 / 정답 글자), 없으면 신뢰도 70% 미만 단어 비율을 쓴다.
  */
 
-import type { ErrorCategory, SegmentAnalysis, TranscriptAnalysis } from '../types/analysis'
+import type { ErrorCategory, GuessCategory, SegmentAnalysis, TranscriptAnalysis } from '../types/analysis'
 
 export type SliceMetric = 'cer' | 'lowconf'
 
@@ -182,13 +182,24 @@ export function thresholdStats(segments: SegmentAnalysis[], threshold: number) {
 }
 
 export const CATEGORY_META: Record<ErrorCategory, { label: string; color: string; action: string }> = {
-  acoustic: { label: '음향적 혼동', color: '#338ced', action: '전처리 강화 또는 음향 모델 미세조정' },
-  hallucination: { label: '환각·반복', color: '#e76624', action: 'VAD 임계값, no_speech·반복 억제 디코딩 옵션 조정' },
-  oov: { label: '고유명사·용어', color: '#00a888', action: 'initial_prompt에 용어 추가 또는 후처리 교정' },
+  acoustic: { label: '음향적 혼동', color: '#338ced', action: '[다시 전사]에서 잡음 제거를 켜고 비교 (안 되면 음향 모델 미세조정)' },
+  hallucination: { label: '환각·반복', color: '#e76624', action: '[다시 전사]에서 환각 침묵 기준을 낮추거나 VAD 기준을 높여 비교' },
+  omission: { label: '빠뜨림', color: '#6a4ce2', action: '[다시 전사]에서 VAD 기준을 낮춰 작은 말소리도 전사되는지 비교' },
+  oov: { label: '고유명사·용어', color: '#00a888', action: '[다시 전사]에서 용어 목록에 이름·용어를 넣고 비교' },
   particle: { label: '조사·어미 탈락', color: '#d28e05', action: '후처리 맞춤법·문맥 보정' },
   other: { label: '기타', color: '#64748b', action: '메모를 모아 새 유형으로 나눌지 검토' },
 }
-export const CATEGORY_ORDER: ErrorCategory[] = ['acoustic', 'hallucination', 'oov', 'particle', 'other']
+export const CATEGORY_ORDER: ErrorCategory[] = ['acoustic', 'hallucination', 'omission', 'oov', 'particle', 'other']
+/** 글자 정렬로 자동 추정하는 유형 (고유명사·조사 탈락은 글자 수로 구분할 수 없음) */
+export const GUESS_ORDER: GuessCategory[] = ['hallucination', 'omission', 'acoustic']
+
+/** 자동 추정 유형별 구간 수와 오류 글자 수 */
+export function guessCounts(segs: SegmentAnalysis[]) {
+  return GUESS_ORDER.map((c) => {
+    const hit = segs.filter((s) => s.guess?.category === c)
+    return { c, n: hit.length, chars: hit.reduce((a, s) => a + (s.errors ?? 0), 0) }
+  })
+}
 
 const pct = (v: number | null, d = 1) => (v === null ? '–' : `${(v * 100).toFixed(d)}%`)
 
@@ -226,6 +237,17 @@ export function analysisMarkdown(a: TranscriptAnalysis, metric: SliceMetric): st
     for (const r of computeSlice(def, segs, metric)) {
       lines.push(`| ${r.label} | ${r.n} | ${r.seconds.toFixed(0)} | ${r.insertionOnly ? '삽입만' : pct(r.value)} |`)
     }
+  }
+  const guessed = guessCounts(segs)
+  const nGuessed = guessed.reduce((a, g) => a + g.n, 0)
+  if (nGuessed) {
+    const chars = guessed.reduce((a, g) => a + g.chars, 0)
+    lines.push('')
+    lines.push(`**자동 추정 오류 유형** (오류 2자 이상인 ${nGuessed}개 구간, 글자 정렬 기준 · 듣고 확인 전)`)
+    lines.push('')
+    lines.push('| 유형 | 구간 수 | 오류 글자 | 비율(글자) |')
+    lines.push('|---|---|---|---|')
+    for (const g of guessed) lines.push(`| ${CATEGORY_META[g.c].label} | ${g.n} | ${g.chars} | ${pct(chars ? g.chars / chars : null, 0)} |`)
   }
   const tagged = segs.filter((s) => s.tag)
   if (tagged.length) {

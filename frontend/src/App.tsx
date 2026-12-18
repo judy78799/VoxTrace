@@ -84,6 +84,9 @@ function App() {
       enable_enhancement: String(opts.enableEnhancement),
       enable_auto_filter: String(opts.enableAutoFilter),
       ...(opts.initialPrompt.trim() ? { initial_prompt: opts.initialPrompt.trim() } : {}),
+      ...(opts.vadThreshold != null ? { vad_threshold: String(opts.vadThreshold) } : {}),
+      ...(opts.hallucinationSilenceThreshold != null
+        ? { hallucination_silence_threshold: String(opts.hallucinationSilenceThreshold) } : {}),
     })
     const source = new EventSource(`/api/audio/transcribe/stream?${params}`)
     sourceRef.current = source
@@ -136,6 +139,16 @@ function App() {
     }
   }
 
+  /** 같은 녹음을 설정만 바꿔 다시 전사한다. 정답 텍스트는 녹음에 붙어 있어 새 전사에도 그대로 쓰인다 */
+  const retranscribe = (base: TranscriptionResult, opts: TranscribeOptions) => {
+    const file: AudioUploadResponse = {
+      file_id: base.file_id, filename: base.filename ?? base.file_id, format: '', size_bytes: 0, uploaded_at: '',
+    }
+    setUploaded(file)
+    setOptions(opts)
+    transcribe(file, opts)
+  }
+
   const reset = () => {
     goHome()
     setOpenError(null)
@@ -143,7 +156,14 @@ function App() {
   }
 
   if (phase === 'workspace' && result) {
-    return <Workspace key={result.transcript_id ?? result.file_id} result={result} onHome={reset} />
+    return (
+      <Workspace
+        key={result.transcript_id ?? result.file_id}
+        result={result}
+        onHome={reset}
+        onRetranscribe={(opts) => retranscribe(result, opts)}
+      />
+    )
   }
 
   return (
@@ -159,7 +179,16 @@ function App() {
           progress={progress}
           error={error}
           onRetry={() => transcribe(uploaded, options)}
-          onCancel={reset}
+          cancelLabel={result && openIdRef.current ? '보던 전사로 돌아가기' : undefined}
+          onCancel={() => {
+            // 다시 전사 중이면 보던 전사로 돌아간다 (서버에서 이미 시작한 전사는 끝까지 돌아 목록에 남을 수 있다)
+            if (result && openIdRef.current) {
+              sourceRef.current?.close()
+              setPhase('workspace')
+            } else {
+              reset()
+            }
+          }}
         />
       ) : (
         <div className="home">

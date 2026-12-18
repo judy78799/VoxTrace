@@ -1,6 +1,15 @@
 /** 오류 분석 API 타입 (backend/app/schemas/analysis.py와 같은 계약) */
 
-export type ErrorCategory = 'acoustic' | 'hallucination' | 'oov' | 'particle' | 'other'
+export type ErrorCategory = 'acoustic' | 'hallucination' | 'omission' | 'oov' | 'particle' | 'other'
+/** 글자 정렬(S/D/I)만으로 추정할 수 있는 유형 */
+export type GuessCategory = 'acoustic' | 'hallucination' | 'omission'
+
+/** S/D/I 비율로 자동 추정한 오류 유형 (사람이 붙인 태그와 별개, 저장하지 않음) */
+export interface ErrorGuess {
+  category: GuessCategory
+  reason: string
+  mixed: boolean  // 가장 많은 종류가 오류의 절반 미만 → 약한 추정
+}
 
 export interface ErrorTag {
   segment_id: string
@@ -48,6 +57,7 @@ export interface SegmentAnalysis {
   cer: number | null
   words: WordAnalysis[]
   tag: ErrorTag | null
+  guess: ErrorGuess | null  // 정답이 없거나 오류가 2자 미만이면 null
 }
 
 export interface MissedGap {

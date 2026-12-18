@@ -29,6 +29,7 @@ from app.evaluation import error_analysis as ea
 from app.evaluation.metrics import calculate_cer, calculate_swer, clean_reference, normalize_for_cer
 from app.schemas.analysis import (
     ErrorTagIn,
+    ErrorGuess,
     ErrorTagOut,
     FileProfile,
     MissedGap,
@@ -169,6 +170,7 @@ async def analyze_transcript(transcript_id: str, db: AsyncSession = Depends(get_
         err = alignment.segments[i] if alignment else None
         word_errors = err.word_errors if err else None
         tag = tags.get(s.id)
+        guess = ea.guess_error_type(err, chars) if err else None
         out_segments.append(SegmentAnalysis(
             id=s.id, index=i, start=s.start_time, end=s.end_time, duration=dur,
             text=s.original_text, is_edited=bool(s.is_edited),
@@ -188,6 +190,7 @@ async def analyze_transcript(transcript_id: str, db: AsyncSession = Depends(get_
                                 is_error=word_errors[j] if word_errors is not None else None)
                    for j, w in enumerate(words)],
             tag=ErrorTagOut(segment_id=s.id, category=tag.category, note=tag.note, updated_at=tag.updated_at) if tag else None,
+            guess=ErrorGuess(category=guess.category, reason=guess.reason, mixed=guess.mixed) if guess else None,
         ))
         prev_end = s.end_time
 

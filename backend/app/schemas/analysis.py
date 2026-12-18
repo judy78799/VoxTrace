@@ -7,7 +7,9 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
-ErrorCategory = Literal["acoustic", "hallucination", "oov", "particle", "other"]
+# omission(빠뜨림)은 2026-12-18 추가. 구간 사이에서 통째로 빠진 말은 MissedGap으로 따로 센다
+ErrorCategory = Literal["acoustic", "hallucination", "omission", "oov", "particle", "other"]
+GuessCategory = Literal["acoustic", "hallucination", "omission"]
 
 
 class ReferenceIn(BaseModel):
@@ -31,6 +33,14 @@ class ErrorTagOut(BaseModel):
     category: ErrorCategory
     note: Optional[str] = None
     updated_at: datetime
+
+
+class ErrorGuess(BaseModel):
+    """S/D/I 비율로 자동 추정한 오류 유형 (사람이 붙인 태그와 별개, 저장하지 않음)"""
+
+    category: GuessCategory
+    reason: str
+    mixed: bool  # 가장 많은 종류가 오류의 절반 미만 → 약한 추정
 
 
 class WordAnalysis(BaseModel):
@@ -81,6 +91,7 @@ class SegmentAnalysis(BaseModel):
 
     words: list[WordAnalysis]
     tag: Optional[ErrorTagOut] = None
+    guess: Optional[ErrorGuess] = None  # 정답이 없거나 오류가 2자 미만이면 None
 
 
 class MissedGap(BaseModel):

@@ -23,7 +23,8 @@ from app.db.models import (
     Transcript,
     TranscriptSegment,
 )
-from app.evaluation.metrics import calculate_cer, clean_reference
+from app.evaluation.error_analysis import align_reference
+from app.evaluation.metrics import calculate_cer, calculate_swer, clean_reference
 from app.schemas.audio import (
     AudioQualityMetrics,
     FrequencyAnalysis,
@@ -31,7 +32,7 @@ from app.schemas.audio import (
     TranscriptionResult,
     VADAnalysis,
 )
-from app.schemas.transcript import TranscriptSummary
+from app.schemas.transcript import RunSettings, RunSummary, TranscriptSummary
 from app.utils.post_processing import filter_suspicious_segments
 from app.utils.review import silent_gaps
 
@@ -174,3 +175,65 @@ async def get_transcript_result(transcript_id: str, db: AsyncSession = Depends(g
         enhanced_audio_available=bool(transcript.enhancement_enabled and find_enhanced_audio(audio.original_path)),
         audio_available=Path(audio.original_path).is_file(),
     )
+
+
+def run_settings(t: Transcript) -> RunSettings:
+    options = t.decode_options
+    if options is None:
+        return RunSettings(known=False, enable_enhancement=bool(t.enhancement_enabled))
+    vad = options.get("vad")
+    return RunSettings(
+        known=True,
+        enable_vad=vad is not None,
+        vad_threshold=vad.get("threshold") if vad else None,
+        hallucination_silence_threshold=options.get("hallucination_silence_threshold"),
+        enable_enhancement=bool(t.enhancement_enabled),
+        initial_prompt=t.initial_prompt,
+    )
+
+
+@router.get("/{transcript_id}/settings", response_model=RunSettings)
+async def get_run_settings(transcript_id: str, db: AsyncSession = Depends(get_db)):
+    """다시 전사 창을 이 전사의 설정으로 채우기 위한 값"""
+    t = await db.get(Transcript, transcript_id)
+    if not t:
+        raise HTTPException(status_code=404, detail=f"Transcript not found: {transcript_id}")
+    return run_settings(t)
+
+
+@router.get("/{transcript_id}/runs", response_model=list[RunSummary])
+async def list_runs(transcript_id: str, db: AsyncSession = Depends(get_db)):
+    """같은 녹음의 모든 전사를 오래된 순으로. 정답이 있으면 같은 정답으로 지표를 계산한다"""
+    t = await db.get(Transcript, transcript_id)
+    if not t:
+        raise HTTPException(status_code=404, detail=f"Transcript not found: {transcript_id}")
+    runs = (await db.execute(
+        select(Transcript).where(Transcript.audio_file_id == t.audio_file_id).order_by(Transcript.created_at)
+    )).scalars().all()
+    texts: dict[str, list[str]] = {}
+    for tid, text in await db.execute(
+        select(TranscriptSegment.transcript_id, TranscriptSegment.original_text)
+        .where(TranscriptSegment.transcript_id.in_([r.id for r in runs]))
+        .order_by(TranscriptSegment.transcript_id, TranscriptSegment.segment_index)
+    ):
+        texts.setdefault(tid, []).append(text)
+    reference = await db.get(ReferenceText, t.audio_file_id)
+
+    def build() -> list[RunSummary]:
+        cleaned = clean_reference(reference.text) if reference else None
+        out = []
+        for r in runs:
+            segs = texts.get(r.id, [])
+            row = RunSummary(transcript_id=r.id, created_at=r.created_at, model_version=r.model_version,
+                             settings=run_settings(r), segment_count=len(segs), processing_time=r.processing_time)
+            if cleaned:
+                hyp = " ".join(segs)
+                c, w = calculate_cer(cleaned, hyp), calculate_swer(cleaned, hyp)
+                gaps = align_reference(reference.text, segs, [None] * len(segs)).gaps
+                row.cer, row.swer = c["cer"], w["swer"]
+                row.substitutions, row.deletions, row.insertions = c["substitutions"], c["deletions"], c["insertions"]
+                row.missed_chars = sum(len(v) for v in gaps.values())
+            out.append(row)
+        return out
+
+    return await asyncio.to_thread(build)

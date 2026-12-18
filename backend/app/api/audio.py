@@ -300,7 +300,8 @@ async def transcribe_audio(
         try:
             print(f"🎙️  Detecting speech chunks (VAD)...")
             vad_result = await vad_model.detect_speech_chunks(
-                load_audio_16k_mono(audio_path_for_processing)  # Enhancement 적용된 오디오 사용
+                load_audio_16k_mono(audio_path_for_processing),  # Enhancement 적용된 오디오 사용
+                **({"threshold": request.vad_threshold} if request.vad_threshold is not None else {}),
             )
             asr_chunks = [(seg.start, seg.end) for seg in vad_result.segments]
             print(f"✅ VAD complete: {len(asr_chunks)} chunks")
@@ -315,6 +316,7 @@ async def transcribe_audio(
             language=request.language,
             initial_prompt=request.initial_prompt,
             chunks=asr_chunks,
+            hallucination_silence_threshold=request.hallucination_silence_threshold,
         )
     except Exception as e:
         raise HTTPException(
@@ -497,6 +499,8 @@ async def transcribe_audio_stream(
     enable_enhancement: bool = False,
     enable_auto_filter: bool = False,
     initial_prompt: Optional[str] = Query(None, max_length=1000),
+    vad_threshold: Optional[float] = Query(None, ge=0.05, le=0.95),
+    hallucination_silence_threshold: Optional[float] = Query(None, ge=0.5, le=10.0),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -615,7 +619,8 @@ async def transcribe_audio_stream(
                     await asyncio.sleep(0.05)
 
                     vad_result = await vad_model.detect_speech_chunks(
-                        load_audio_16k_mono(audio_path_for_processing)
+                        load_audio_16k_mono(audio_path_for_processing),
+                        **({"threshold": vad_threshold} if vad_threshold is not None else {}),
                     )
                     asr_chunks = [(seg.start, seg.end) for seg in vad_result.segments]
 
@@ -652,6 +657,7 @@ async def transcribe_audio_stream(
                     language=language,
                     initial_prompt=initial_prompt,
                     chunks=asr_chunks,
+                    hallucination_silence_threshold=hallucination_silence_threshold,
                 )
 
                 yield f"data: {json.dumps({'step': 'transcribing', 'substep': 'segmenting', 'substep_message': '세그먼트 생성 및 타임스탬프 정렬 중...', 'progress': 82})}\n\n"
