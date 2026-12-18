@@ -9,6 +9,15 @@ VoxTrace 프로젝트의 모든 중요한 변경사항은 이 문서에 기록�
 
 ## [Unreleased]
 
+### 2026-12-19
+
+#### Added
+- **지각 품질(추정 PESQ)과 전사 오류 관계 분석** (`backend/app/evaluation/perceptual_quality.py`)
+  - TorchAudio-SQUIM으로 원본 없이 PESQ·STOI·SI-SDR 추정 (torchaudio 내장, 추가 패키지 없음)
+  - 정답을 전사 구간에 정렬해 구간별 CER과 비교: Spearman 상관, 5분위별 CER, 순위 회귀 R²
+  - 녹음 2개(319구간) 결과: 모든 지표 |ρ| ≤ 0.28, SQUIM 3종 + SNR R² 8.1%로 SNR 단독(6.5%) 대비 이득 작음
+  - 선형보다 문턱 관계: 하위 60% 구간 CER 약 25%, 상위 40% 약 14%
+
 ### 2026-12-14
 
 #### Added
