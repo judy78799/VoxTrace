@@ -9,6 +9,21 @@
 
 ## [Unreleased]
 
+### 추가 (2026-12-19) - 화자 분리
+- 전사할 때 화자 나누기 (sherpa-onnx: pyannote segmentation-3.0 + WeSpeaker ResNet34, CPU)
+  - 엔진 선택 근거: `docs/2026-12-18-diarization-experiment.md` (pyannote와 정확도 같고 2배 빠름)
+  - 모델은 처음 쓸 때 `backend/data/models/diarization/`에 자동으로 받음. 녹음은 로컬에서만 처리
+  - 실패해도 전사는 계속하고 이유를 `decode_options.diarization.error`에 남김
+- 업로드·다시 전사 화면에 화자 수(모름 = 자동 추정)와 참여자 이름 입력. 이름을 인식 힌트에도 넣을지 선택
+- 전사 화면: 구간마다 화자 표시, 눌러서 고치기 (AI 결과는 그대로, `edited_speaker`에 따로 저장), 화자로 거르기, 다른 화자 단어가 25% 이상인 구간에 "화자 섞임?" 표시
+- 좌측 화자 패널: 화자마다 가장 긴 구간을 들어 보고 참여자 목록에서 이름 고르기 (AI는 누가 누구인지 모르므로 자동으로 붙이지 않음)
+- 내보내기(txt·srt·vtt·json)에 화자 이름. 오류 분석에 화자별·화자 섞임별 CER (Markdown 요약에는 이름 대신 "화자 1")
+- 다시 전사·실행 비교에 화자 설정 포함
+- 백엔드: `transcripts.participants`, `num_speakers`, `speaker_names`, `transcript_segments.edited_speaker` 컬럼, 단어별 `speaker`
+  - `PUT /api/transcripts/{id}/speakers`, `PUT /api/transcripts/segments/{id}/speaker` (모두 `transcript_edits`에 기록)
+  - 전사 API에 `num_speakers`, `participants`. 응답에 `diarization`
+- 의존성: `sherpa-onnx` 2.0.4
+
 ### 추가 (2026-12-18) - 다시 전사와 오류 유형 자동 추정
 - 워크스페이스·오류 분석 탭에 [다시 전사]: 같은 녹음을 설정만 바꿔 새 전사로 저장 (기존 전사와 검수 기록은 유지)
   - 지금 전사의 설정으로 채워지고, 바꾼 설정 수를 표시. 두 개 이상 바꾸면 통제 실험이 아니라고 경고

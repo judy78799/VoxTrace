@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../services/api'
 import type { RunSettings } from '../../types'
+import { ParticipantsInput } from '../ParticipantsInput'
 import { Toggle, type TranscribeOptions } from '../UploadPanel'
 
 /** 서버 기본값 (backend: vad.detect_speech_chunks, asr.DECODE_OPTIONS) */
@@ -18,6 +19,9 @@ interface Form {
   silenceThreshold: string
   enableEnhancement: boolean
   initialPrompt: string
+  enableDiarization: boolean
+  numSpeakers: number | null
+  participants: string[]
 }
 
 const fromSettings = (s: RunSettings): Form => ({
@@ -26,6 +30,9 @@ const fromSettings = (s: RunSettings): Form => ({
   silenceThreshold: String(s.hallucination_silence_threshold ?? DEFAULT_SILENCE_THRESHOLD),
   enableEnhancement: s.enable_enhancement,
   initialPrompt: s.initial_prompt ?? '',
+  enableDiarization: s.enable_diarization,
+  numSpeakers: s.num_speakers,
+  participants: s.participants,
 })
 
 const onOff = (v: boolean) => (v ? '켬' : '끔')
@@ -39,6 +46,10 @@ function changes(base: Form, f: Form): string[] {
   if (base.enableEnhancement !== f.enableEnhancement) out.push(`잡음 제거 ${onOff(base.enableEnhancement)} → ${onOff(f.enableEnhancement)}`)
   if (base.initialPrompt.trim() !== f.initialPrompt.trim()) {
     out.push(!base.initialPrompt.trim() ? '용어 목록 추가' : !f.initialPrompt.trim() ? '용어 목록 뺌' : '용어 목록 바꿈')
+  }
+  if (base.enableDiarization !== f.enableDiarization) out.push(`화자 나누기 ${onOff(base.enableDiarization)} → ${onOff(f.enableDiarization)}`)
+  if (f.enableDiarization && base.numSpeakers !== f.numSpeakers) {
+    out.push(`화자 수 ${base.numSpeakers ?? '자동'} → ${f.numSpeakers ?? '자동'}`)
   }
   return out
 }
@@ -77,6 +88,9 @@ export function RetranscribeDialog({ transcriptId, onStart, onClose }: Props) {
       enableEnhancement: form.enableEnhancement,
       enableAutoFilter: false,
       initialPrompt: form.initialPrompt,
+      enableDiarization: form.enableDiarization,
+      numSpeakers: form.enableDiarization ? form.numSpeakers : null,
+      participants: form.enableDiarization ? form.participants : [],
       vadThreshold: form.enableVad ? Number(form.vadThreshold) : null,
       hallucinationSilenceThreshold: Number(form.silenceThreshold),
     })
@@ -123,8 +137,21 @@ export function RetranscribeDialog({ transcriptId, onStart, onClose }: Props) {
               title="배경 잡음 제거"
               hint="별도 파일로 만들어 인식에 씁니다. 원본은 바뀌지 않습니다."
             />
+            <Toggle
+              checked={form.enableDiarization}
+              onChange={(v) => set('enableDiarization', v)}
+              title="화자 나누기"
+              hint="화자 이름은 새 전사에서 다시 붙여야 합니다 (화자 번호가 달라질 수 있음)."
+            />
+            {form.enableDiarization && (
+              <ParticipantsInput
+                numSpeakers={form.numSpeakers}
+                participants={form.participants}
+                onChange={({ numSpeakers, participants }) => setForm((f) => f && { ...f, numSpeakers, participants })}
+              />
+            )}
             <label className="field">
-              <span className="field-label">참석자 이름 · 전문 용어 <em>선택</em></span>
+              <span className="field-label">인식 힌트 · 전문 용어 <em>선택</em></span>
               <textarea value={form.initialPrompt} onChange={(e) => set('initialPrompt', e.target.value)} maxLength={1000} rows={2} />
             </label>
           </div>

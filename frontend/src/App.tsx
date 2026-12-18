@@ -80,7 +80,7 @@ function App() {
       file_id: file.file_id,
       language: 'ko',
       enable_vad: String(opts.enableVad),
-      enable_diarization: 'false',
+      enable_diarization: String(!!opts.enableDiarization),
       enable_enhancement: String(opts.enableEnhancement),
       enable_auto_filter: String(opts.enableAutoFilter),
       ...(opts.initialPrompt.trim() ? { initial_prompt: opts.initialPrompt.trim() } : {}),
@@ -88,6 +88,10 @@ function App() {
       ...(opts.hallucinationSilenceThreshold != null
         ? { hallucination_silence_threshold: String(opts.hallucinationSilenceThreshold) } : {}),
     })
+    if (opts.enableDiarization) {
+      if (opts.numSpeakers) params.set('num_speakers', String(opts.numSpeakers))
+      for (const name of opts.participants ?? []) params.append('participants', name)
+    }
     const source = new EventSource(`/api/audio/transcribe/stream?${params}`)
     sourceRef.current = source
     let finished = false

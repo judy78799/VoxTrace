@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from app.evaluation.metrics import JAMO_ONLY, SPEAKER_LABEL, TRANSCRIBER_NOTE, normalize_for_cer
+from app.utils.speakers import speaker_at  # noqa: F401 (벤치마크 스크립트도 여기서 가져다 씀)
 
 
 def labeled_reference_chars(reference: str) -> tuple[str, list[str]]:
@@ -61,20 +62,6 @@ def words_with_reference_speaker(reference: str, words: list[dict]) -> list[Time
         for w, n, v in zip(words, norms, votes)
         if n
     ]
-
-
-def speaker_at(turns: list[tuple[float, float, str]], start: float, end: float) -> Optional[str]:
-    """단어 구간과 가장 많이 겹치는 화자 (겹치는 화자가 없으면 None)"""
-    overlap: dict[str, float] = defaultdict(float)
-    for s, e, spk in turns:
-        o = min(e, end) - max(s, start)
-        if o > 0:
-            overlap[spk] += o
-    if not overlap and end - start <= 0:
-        for s, e, spk in turns:
-            if s <= start <= e:
-                return spk
-    return max(overlap, key=overlap.get) if overlap else None
 
 
 @dataclass

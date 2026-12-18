@@ -89,6 +89,10 @@ class SegmentAnalysis(BaseModel):
     errors: Optional[int] = None
     cer: Optional[float] = None
 
+    # 화자 (2026-12-19): 사용자가 고친 화자 우선. 다른 화자 단어가 25% 이상이면 섞임
+    speaker: Optional[str] = None
+    mixed_speakers: bool = False
+
     words: list[WordAnalysis]
     tag: Optional[ErrorTagOut] = None
     guess: Optional[ErrorGuess] = None  # 정답이 없거나 오류가 2자 미만이면 None
@@ -140,3 +144,4 @@ class TranscriptAnalysis(BaseModel):
     profile: FileProfile
     segments: list[SegmentAnalysis]
     missed_gaps: list[MissedGap]
+    diarized: bool = False  # 화자 분리 결과가 있음

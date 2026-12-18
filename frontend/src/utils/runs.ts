@@ -21,6 +21,8 @@ export function settingsDiff(base: RunSettings, run: RunSettings): string[] | nu
   const bp = (base.initial_prompt ?? '').trim()
   const rp = (run.initial_prompt ?? '').trim()
   if (bp !== rp) out.push(!bp ? '용어 목록 추가' : !rp ? '용어 목록 뺌' : '용어 목록 바꿈')
+  if (base.enable_diarization !== run.enable_diarization) out.push(`화자 나누기 ${onOff(run.enable_diarization)}`)
+  else if (run.enable_diarization && base.num_speakers !== run.num_speakers) out.push(`화자 수 ${run.num_speakers ?? '자동'}`)
   return out
 }
 

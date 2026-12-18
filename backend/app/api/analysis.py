@@ -45,6 +45,22 @@ from app.utils.post_processing import analyze_segment_quality
 
 router = APIRouter()
 
+MIXED_SPEAKER_SHARE = 0.25
+
+
+def mixed_speaker_share(s: TranscriptSegment) -> float:
+    """구간 화자(AI)와 다른 화자가 말하는 시각의 단어 비율 (단어 길이 가중). 사용자가 화자를 고쳤으면 0"""
+    if s.edited_speaker or not s.speaker or not s.words:
+        return 0.0
+    total = other = 0.0
+    for w in s.words:
+        d = max(w["end"] - w["start"], 0.01)
+        total += d
+        if w.get("speaker") and w["speaker"] != s.speaker:
+            other += d
+    return other / total if total else 0.0
+
+
 WORD_WARN = 0.7
 WORD_RISK = 0.4
 
@@ -191,6 +207,8 @@ async def analyze_transcript(transcript_id: str, db: AsyncSession = Depends(get_
                    for j, w in enumerate(words)],
             tag=ErrorTagOut(segment_id=s.id, category=tag.category, note=tag.note, updated_at=tag.updated_at) if tag else None,
             guess=ErrorGuess(category=guess.category, reason=guess.reason, mixed=guess.mixed) if guess else None,
+            speaker=s.edited_speaker or s.speaker,
+            mixed_speakers=mixed_speaker_share(s) >= MIXED_SPEAKER_SHARE,
         ))
         prev_end = s.end_time
 
@@ -233,4 +251,5 @@ async def analyze_transcript(transcript_id: str, db: AsyncSession = Depends(get_
         ),
         segments=out_segments,
         missed_gaps=gaps,
+        diarized=bool((transcript.decode_options or {}).get("diarization")) and any(seg.speaker for seg in segs),
     )

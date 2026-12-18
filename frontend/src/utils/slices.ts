@@ -5,6 +5,7 @@
  */
 
 import type { ErrorCategory, GuessCategory, SegmentAnalysis, TranscriptAnalysis } from '../types/analysis'
+import { speakerName } from './speakers'
 
 export type SliceMetric = 'cer' | 'lowconf'
 
@@ -44,8 +45,33 @@ function terciles(segments: SegmentAnalysis[], get: (s: SegmentAnalysis) => numb
   ]
 }
 
-export function sliceDefs(segments: SegmentAnalysis[]): SliceDef[] {
+/** names를 주지 않으면 "화자 1"처럼 번호로 (Markdown 요약은 공개 저장소에 갈 수 있어 이름을 넣지 않는다) */
+export function sliceDefs(segments: SegmentAnalysis[], names: Record<string, string> = {}): SliceDef[] {
+  const speakers = [...new Set(segments.map((s) => s.speaker).filter((v): v is string => !!v))].sort()
+  const speakerDefs: SliceDef[] = speakers.length ? [
+    {
+      key: 'speaker',
+      title: '화자',
+      question: '특정 화자의 말만 많이 틀리는가?',
+      action: '한 화자만 높으면 그 사람의 녹음 위치·음량·말투(빠름, 작음)를 확인',
+      bins: [
+        ...speakers.map((sp) => ({ label: speakerName(sp, names), test: (s: SegmentAnalysis) => s.speaker === sp })),
+        ...(segments.some((s) => !s.speaker) ? [{ label: '화자 모름', test: (s: SegmentAnalysis) => !s.speaker }] : []),
+      ],
+    },
+    {
+      key: 'overlap',
+      title: '화자 섞임',
+      question: '두 사람 말이 섞인 구간에서 무너지는가?',
+      action: '섞인 칸이 높으면 겹침 발화 — 구간을 화자 경계에서 나누는 실험',
+      bins: [
+        { label: '한 사람', test: (s: SegmentAnalysis) => !!s.speaker && !s.mixed_speakers },
+        { label: '섞였을 수 있음', test: (s: SegmentAnalysis) => s.mixed_speakers },
+      ],
+    },
+  ] : []
   return [
+    ...speakerDefs,
     {
       key: 'snr',
       title: '추정 SNR',

@@ -70,7 +70,7 @@ VoxTrace/
 - 가정이 아닌 데이터 기반 선택
 
 ### Phase 4: 화자 분리
-- pyannote.audio 통합
+- sherpa-onnx 통합 (pyannote 분할 + WeSpeaker 임베딩, pyannote.audio와 비교 후 선택: docs/2026-12-18-diarization-experiment.md)
 - ASR과 병렬 실행
 - 타임스탬프 기준 병합
 - 겹치는 음성 처리
@@ -111,7 +111,7 @@ VoxTrace/
 | 모델 | 목적 | 상태 |
 |------|------|------|
 | MLX Whisper / faster-whisper | ASR | Phase 3 |
-| pyannote.audio | 화자 분리 | Phase 4 |
+| sherpa-onnx (pyannote seg + WeSpeaker) | 화자 분리 | Phase 4 ✅ |
 | Silero VAD | 음성 구간 탐지 | Phase 2 |
 | DeepFilterNet | 잡음 제거 | Phase 6 |
 | WPE | 잔향 제거 | Phase 6 |

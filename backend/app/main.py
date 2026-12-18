@@ -80,7 +80,7 @@ async def health():
         "models": {
             "asr": state(audio_api.asr_model),
             "asr_name": audio_api.asr_model.model_name,
-            "diarization": "not_implemented",  # Phase 4
+            "diarization": state(audio_api.diarization_model),
             "vad": state(audio_api.vad_model),
             "enhancement": state(audio_api.enhancement_model),
         },

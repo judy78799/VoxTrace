@@ -21,9 +21,10 @@ interface AnalysisViewProps {
   spectrogram?: string | null
   onJump: (segmentIndex: number | null, time: number) => void
   onRetranscribe: () => void
+  speakerNames: Record<string, string>
 }
 
-export function AnalysisView({ transcriptId, fileId, spectrogram, onJump, onRetranscribe }: AnalysisViewProps) {
+export function AnalysisView({ transcriptId, fileId, spectrogram, onJump, onRetranscribe, speakerNames }: AnalysisViewProps) {
   const [data, setData] = useState<TranscriptAnalysis | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -58,7 +59,7 @@ export function AnalysisView({ transcriptId, fileId, spectrogram, onJump, onRetr
       <ReferenceCard fileId={fileId} data={data} onSaved={load} />
       <Headline data={data} />
       <ProfileSection data={data} spectrogram={spectrogram} />
-      <SliceSection data={data} />
+      <SliceSection data={data} speakerNames={speakerNames} />
       <WorstKSection data={data} onJump={onJump} onTagChange={updateTag} />
       <ExperimentSection data={data} onRetranscribe={onRetranscribe} />
     </div>
@@ -250,10 +251,10 @@ function histogram(values: number[], edges: number[], labels: string[]) {
 
 /* ───────────── 2단계: Slice ───────────── */
 
-function SliceSection({ data }: { data: TranscriptAnalysis }) {
+function SliceSection({ data, speakerNames }: { data: TranscriptAnalysis; speakerNames: Record<string, string> }) {
   const [metric, setMetric] = useState<SliceMetric>(data.has_reference ? 'cer' : 'lowconf')
   useEffect(() => { setMetric(data.has_reference ? 'cer' : 'lowconf') }, [data.has_reference])
-  const defs = useMemo(() => sliceDefs(data.segments), [data.segments])
+  const defs = useMemo(() => sliceDefs(data.segments, speakerNames), [data.segments, speakerNames])
   const overall = metricOf(data.segments, metric).value
   const cal = data.has_reference ? calibration(data.segments) : null
 
@@ -295,9 +296,11 @@ function SliceSection({ data }: { data: TranscriptAnalysis }) {
             </ChartCard>
           )
         })}
-        <ChartCard title="화자 · 겹침 발화" caption="겹침 구간에서 무너지는가?">
-          <p className="muted small">화자 분리(Phase 4)가 들어오면 단독 발화 vs 겹침 발화로 나눠 볼 수 있습니다.</p>
-        </ChartCard>
+        {!data.diarized && (
+          <ChartCard title="화자 · 겹침 발화" caption="특정 화자나 겹침 구간에서 무너지는가?">
+            <p className="muted small">화자 분리를 하지 않은 전사입니다. [다시 전사]에서 화자 나누기를 켜면 화자별로 나눠 볼 수 있습니다.</p>
+          </ChartCard>
+        )}
       </div>
       <div className="slice-legend muted small">
         <span className="legend-item"><span className="legend-bar" />칸별 값</span>

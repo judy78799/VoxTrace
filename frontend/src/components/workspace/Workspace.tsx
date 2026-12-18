@@ -17,7 +17,9 @@ import { Inspector } from './Inspector'
 import { PlayerBar } from './PlayerBar'
 import { RetranscribeDialog } from './RetranscribeDialog'
 import { ReviewPanel } from './ReviewPanel'
-import { TranscriptEditor } from './TranscriptEditor'
+import { SpeakerPanel } from './SpeakerPanel'
+import { speakerLabels } from '../../utils/speakers'
+import { TranscriptEditor, type SpeakerContext } from './TranscriptEditor'
 
 interface WorkspaceProps {
   result: TranscriptionResult
@@ -47,7 +49,15 @@ export function Workspace({ result, onHome, onRetranscribe }: WorkspaceProps) {
   const [sortMode, setSortMode] = useState<SortMode>('time')
   const [tab, setTab] = useState<'transcript' | 'analysis'>('transcript')
 
-  const segments = result.segments
+  // 화자 수정·이름은 저장 후 화면에 바로 반영 (AI 결과인 segment.speaker는 그대로)
+  const [speakerEdits, setSpeakerEdits] = useState<Record<string, string | null>>({})
+  const [speakerNames, setSpeakerNames] = useState<Record<string, string>>(() => result.diarization?.speaker_names ?? {})
+  const segments = useMemo(
+    () => result.segments.map((s) => (s.id && s.id in speakerEdits ? { ...s, edited_speaker: speakerEdits[s.id] } : s)),
+    [result.segments, speakerEdits],
+  )
+  const diarization = result.diarization ?? null
+  const labels = useMemo(() => speakerLabels(segments, diarization), [segments, diarization])
   const audioAvailable = result.audio_available !== false
   const transcriptId = result.transcript_id
   const [review, setReview] = useState<ReviewState | null>(null)
@@ -261,6 +271,17 @@ export function Workspace({ result, onHome, onRetranscribe }: WorkspaceProps) {
     }, 0)
   }
 
+  const speakerContext = useMemo<SpeakerContext | null>(() => (diarization?.enabled ? {
+    labels,
+    names: speakerNames,
+    onChange: async (index: number, speaker: string | null) => {
+      const seg = segments[index]
+      if (!seg.id) return
+      const res = await api.putSegmentSpeaker(seg.id, speaker)
+      setSpeakerEdits((m) => ({ ...m, [res.segment_id]: res.edited_speaker }))
+    },
+  } : null), [diarization, labels, speakerNames, segments])
+
   const editedCount = segments.filter((s) => isEdited(s, edits)).length
   const vad = result.vad_analysis
 
@@ -293,7 +314,9 @@ export function Workspace({ result, onHome, onRetranscribe }: WorkspaceProps) {
               setVariant(v)
             }}
           />
-          <ExportMenu onExport={(f) => downloadExport(result, edits, { reviewed, added: review?.added ?? [] }, f)} />
+          <ExportMenu onExport={(f) => downloadExport({ ...result, segments }, edits, {
+            reviewed, added: review?.added ?? [], speakerNames: diarization?.enabled ? speakerNames : null,
+          }, f)} />
           <button
             className="btn btn-secondary btn-sm"
             disabled={!result.transcript_id || !audioAvailable}
@@ -335,6 +358,20 @@ export function Workspace({ result, onHome, onRetranscribe }: WorkspaceProps) {
           }}
         />
 
+        {diarization && transcriptId && (
+          <SpeakerPanel
+            info={diarization}
+            labels={labels}
+            segments={segments}
+            names={speakerNames}
+            onRename={async (label, name) => {
+              const res = await api.putSpeakerNames(transcriptId, { [label]: name })
+              setSpeakerNames(res.speaker_names)
+            }}
+            onPlay={(index) => playTarget({ kind: 'segment', index })}
+          />
+        )}
+
         <section className="pane-section">
           <h2 className="pane-title">전사 설정</h2>
           <dl className="kv">
@@ -343,7 +380,7 @@ export function Workspace({ result, onHome, onRetranscribe }: WorkspaceProps) {
             <dt>구간 분할</dt><dd>{!vad ? '기록 없음' : vad.enabled ? `발화 조각 ${vad.speech_segments_count ?? '–'}개` : '파일 전체'}</dd>
             <dt>용어 목록</dt><dd>{result.initial_prompt_used === null ? '기록 없음' : result.initial_prompt_used ? '사용' : '사용 안 함'}</dd>
             <dt>잡음 제거</dt><dd>{result.enhanced_audio_available ? '적용' : result.enhancement_requested ? '적용 (파일 없음)' : '사용 안 함'}</dd>
-            <dt>화자 분리</dt><dd className="muted">아직 지원 안 함</dd>
+            <dt>화자 분리</dt><dd>{!diarization?.enabled ? (diarization?.error ? '실패' : '사용 안 함') : `${diarization.found_speakers}명${diarization.processing_time ? ` · ${diarization.processing_time.toFixed(0)}초` : ''}`}</dd>
           </dl>
         </section>
       </aside>
@@ -356,6 +393,7 @@ export function Workspace({ result, onHome, onRetranscribe }: WorkspaceProps) {
             fileId={result.file_id}
             spectrogram={result.signal_analysis?.spectrogram_base64}
             onRetranscribe={() => setRetranscribing(true)}
+            speakerNames={diarization?.enabled ? speakerNames : {}}
             onJump={(index, time) => {
               if (index !== null) select(index)
               seek(time)
@@ -395,6 +433,7 @@ export function Workspace({ result, onHome, onRetranscribe }: WorkspaceProps) {
           onAddUtterance={(v: UtteranceInput) => mutateReview(() => api.addUtterance(transcriptId!, v))}
           onUpdateUtterance={(id, v) => mutateReview(() => api.updateUtterance(id, v))}
           onDeleteUtterance={(id) => mutateQuietly(() => api.deleteUtterance(id))}
+          speakers={speakerContext}
         />
       </main>
 

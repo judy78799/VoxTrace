@@ -18,7 +18,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.base import get_db
-from app.db.models import AudioFile, Project
+from app.db.models import AudioFile, Project, Transcript
 from app.schemas.audio import (
     AudioUploadResponse,
     TranscriptionRequest,
@@ -28,11 +28,13 @@ from app.schemas.audio import (
     QualityFlag,
     VADAnalysis,
     AudioQualityMetrics,
+    DiarizationInfo,
     SignalAnalysis,
     FrequencyAnalysis,
 )
 from app.utils.audio import extract_metadata_ffmpeg, load_audio_16k_mono, validate_audio_file
 from app.utils.post_processing import filter_suspicious_segments
+from app.utils.speakers import assign_speakers, relabel_by_first_turn
 from app.core.config import settings
 
 router = APIRouter()
@@ -162,12 +164,14 @@ async def upload_audio(
 # Global model instances (lazy loading)
 from app.models.asr import ASRModel
 from app.models.vad import VADModel
+from app.models.diarization import DiarizationModel
 from app.models.audio_analysis import AudioAnalysisModel
 from app.models.enhancement import EnhancementModel
 
 asr_model = ASRModel()  # 기본: large-v3-turbo
 vad_model = VADModel()
 audio_analysis_model = AudioAnalysisModel(vad_model=vad_model)  # VAD 모델 전달
+diarization_model = DiarizationModel()
 enhancement_model = EnhancementModel()
 
 
@@ -324,8 +328,16 @@ async def transcribe_audio(
             detail=f"Transcription failed: {str(e)}"
         )
 
+    # 화자 분리 (옵션)
+    participants = clean_participants(request.participants)
+    speakers: list[Optional[str]] = [None] * len(asr_result.segments)
+    diarization_params = None
+    if request.enable_diarization:
+        speakers, diarization_params = await diarize_segments(
+            audio_file.original_path, asr_result.segments, request.num_speakers)
+
     # 3. 데이터베이스에 저장
-    from app.db.models import Transcript, TranscriptSegment as DBTranscriptSegment
+    from app.db.models import TranscriptSegment as DBTranscriptSegment
 
     transcript = Transcript(
         id=str(uuid.uuid4()),
@@ -335,7 +347,9 @@ async def transcribe_audio(
         language=request.language,
         diarization_enabled=request.enable_diarization,
         initial_prompt=(request.initial_prompt or "").strip() or None,
-        decode_options=build_decode_options(asr_result, vad_result),
+        decode_options=build_decode_options(asr_result, vad_result) | {"diarization": diarization_params},
+        participants=participants or None,
+        num_speakers=request.num_speakers,
         enhancement_enabled=request.enable_enhancement,
         processing_time=asr_result.processing_time,
         created_at=datetime.now(),
@@ -352,7 +366,7 @@ async def transcribe_audio(
             end_time=seg.end,
             original_text=seg.text,
             confidence=seg.confidence,
-            speaker=None,  # Diarization Phase 4에서 구현
+            speaker=speakers[idx],
             edited_text=None,
             is_edited=False,
             segment_index=idx,
@@ -368,7 +382,7 @@ async def transcribe_audio(
     print(f"\n🔍 Running post-processing quality analysis...")
 
     # 세그먼트를 딕셔너리 형태로 변환
-    segments_dict = build_segments_dict(asr_result, segment_ids)
+    segments_dict = build_segments_dict(asr_result, segment_ids, speakers)
 
     # 품질 분석 및 필터링
     processed_segments = filter_suspicious_segments(
@@ -428,10 +442,11 @@ async def transcribe_audio(
         initial_prompt_used=bool((request.initial_prompt or "").strip()),
         enhancement_requested=request.enable_enhancement,
         enhanced_audio_available=enhancement_result is not None,
+        diarization=diarization_info(transcript),
     )
 
 
-def build_segments_dict(asr_result, segment_ids: list[str]) -> list[dict]:
+def build_segments_dict(asr_result, segment_ids: list[str], speakers: Optional[list] = None) -> list[dict]:
     """후처리 입력: ASR 세그먼트 + DB id (순서가 transcript_segments.segment_index와 같음)"""
     return [
         {
@@ -443,8 +458,9 @@ def build_segments_dict(asr_result, segment_ids: list[str]) -> list[dict]:
             "compression_ratio": seg.compression_ratio,
             "word_confidence": seg.word_confidence,
             "words": seg.words,
+            "speaker": speakers[i] if speakers else None,
         }
-        for seg, seg_id in zip(asr_result.segments, segment_ids)
+        for i, (seg, seg_id) in enumerate(zip(asr_result.segments, segment_ids))
     ]
 
 
@@ -455,7 +471,7 @@ def build_response_segments(processed_segments: list[dict]) -> list[Transcriptio
             start=seg["start"],
             end=seg["end"],
             text=seg["text"],
-            speaker=None,
+            speaker=seg.get("speaker"),
             confidence=seg["confidence"],
             quality_flags=[
                 QualityFlag(type=flag["type"], severity=flag["severity"], reason=flag["reason"])
@@ -477,6 +493,44 @@ def find_enhanced_audio(original_path: str) -> Optional[Path]:
     candidates = sorted(original.parent.glob(f"{original.stem}_enhanced_*.wav"),
                         key=lambda p: p.stat().st_mtime, reverse=True)
     return candidates[0] if candidates else None
+
+
+def clean_participants(names: list[str]) -> list[str]:
+    """참여자 이름: 앞뒤 공백 제거, 빈 이름·중복 제거, 50자 제한 (입력 순서 유지)"""
+    out: list[str] = []
+    for n in names:
+        n = " ".join(n.split())[:50]
+        if n and n not in out:
+            out.append(n)
+    return out[:10]
+
+
+async def diarize_segments(audio_path: str, asr_segments, num_speakers: Optional[int]) -> tuple[list[Optional[str]], dict]:
+    """
+    화자 분리 후 구간·단어에 화자를 붙인다 (asr_segments[i].words에 'speaker'가 들어감).
+    실패해도 전사는 계속한다: 화자는 None, 이유는 decode_options["diarization"]["error"]에 남긴다
+    """
+    try:
+        result = await diarization_model.diarize(load_audio_16k_mono(audio_path), num_speakers)
+        turns = relabel_by_first_turn([(t.start, t.end, t.speaker) for t in result.segments])
+        return assign_speakers(asr_segments, turns), result.params
+    except Exception as e:
+        print(f"⚠️  Diarization failed: {e}")
+        return [None] * len(asr_segments), {**DiarizationModel.params(num_speakers), "error": str(e)}
+
+
+def diarization_info(t: Transcript) -> DiarizationInfo:
+    """DB 전사 → 화면용 화자 정보. 화자 분리를 돌린 기록이 없으면 enabled=False"""
+    d = (t.decode_options or {}).get("diarization")
+    return DiarizationInfo(
+        enabled=bool(d) and not d.get("error"),
+        found_speakers=d.get("found_speakers") if d else None,
+        num_speakers_requested=t.num_speakers,
+        participants=t.participants or [],
+        speaker_names=t.speaker_names or {},
+        processing_time=d.get("processing_time") if d else None,
+        error=d.get("error") if d else None,
+    )
 
 
 def build_decode_options(asr_result, vad_result) -> dict:
@@ -501,6 +555,8 @@ async def transcribe_audio_stream(
     initial_prompt: Optional[str] = Query(None, max_length=1000),
     vad_threshold: Optional[float] = Query(None, ge=0.05, le=0.95),
     hallucination_silence_threshold: Optional[float] = Query(None, ge=0.5, le=10.0),
+    num_speakers: Optional[int] = Query(None, ge=1, le=10),
+    participants: Annotated[list[str], Query(max_length=10)] = [],
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -668,11 +724,27 @@ async def transcribe_audio_stream(
                 yield f"data: {json.dumps({'step': 'error', 'message': f'전사 실패: {str(e)}'})}\n\n"
                 return
 
+            # 5-1. 화자 분리 (옵션)
+            names = clean_participants(participants)
+            speakers: list[Optional[str]] = [None] * len(asr_result.segments)
+            diarization_params = None
+            if enable_diarization:
+                first = not DiarizationModel.models_ready()
+                msg = '🗣️ 화자 분리 모델 받는 중 (처음 한 번)...' if first else '🗣️ 화자 분리 중...'
+                yield f"data: {json.dumps({'step': 'diarizing', 'substep': 'start', 'message': msg, 'progress': 86})}\n\n"
+                speakers, diarization_params = await diarize_segments(
+                    audio_file.original_path, asr_result.segments, num_speakers)
+                if diarization_params.get("error"):
+                    done = '⚠️ 화자 분리 실패, 화자 없이 계속합니다'
+                else:
+                    done = f"✅ 화자 분리 완료 ({diarization_params['found_speakers']}명)"
+                yield f"data: {json.dumps({'step': 'diarizing', 'substep': 'complete', 'message': done, 'progress': 89})}\n\n"
+
             # 6. 데이터베이스 저장
             yield f"data: {json.dumps({'step': 'saving', 'substep': 'start', 'message': '💾 결과 저장 중...', 'progress': 90})}\n\n"
             await asyncio.sleep(0.05)
 
-            from app.db.models import Transcript, TranscriptSegment as DBTranscriptSegment
+            from app.db.models import TranscriptSegment as DBTranscriptSegment
 
             yield f"data: {json.dumps({'step': 'saving', 'substep': 'transcript', 'substep_message': '트랜스크립트 메타데이터 생성 중...', 'progress': 91})}\n\n"
             await asyncio.sleep(0.05)
@@ -685,7 +757,9 @@ async def transcribe_audio_stream(
                 language=language,
                 diarization_enabled=enable_diarization,
                 initial_prompt=(initial_prompt or "").strip() or None,
-                decode_options=build_decode_options(asr_result, vad_result),
+                decode_options=build_decode_options(asr_result, vad_result) | {"diarization": diarization_params},
+                participants=names or None,
+                num_speakers=num_speakers,
                 enhancement_enabled=enable_enhancement,
                 processing_time=asr_result.processing_time,
                 created_at=datetime.now(),
@@ -704,7 +778,7 @@ async def transcribe_audio_stream(
                     end_time=seg.end,
                     original_text=seg.text,
                     confidence=seg.confidence,
-                    speaker=None,
+                    speaker=speakers[idx],
                     edited_text=None,
                     is_edited=False,
                     segment_index=idx,
@@ -728,7 +802,7 @@ async def transcribe_audio_stream(
             yield f"data: {json.dumps({'step': 'post_processing', 'substep': 'filtering', 'substep_message': '의심 세그먼트 필터링 중...', 'progress': 96})}\n\n"
             await asyncio.sleep(0.05)
 
-            segments_dict = build_segments_dict(asr_result, segment_ids)
+            segments_dict = build_segments_dict(asr_result, segment_ids, speakers)
 
             processed_segments = filter_suspicious_segments(
                 segments_dict,
@@ -780,6 +854,7 @@ async def transcribe_audio_stream(
                 initial_prompt_used=bool((initial_prompt or "").strip()),
                 enhancement_requested=enable_enhancement,
                 enhanced_audio_available=enhancement_result is not None,
+                diarization=diarization_info(transcript),
             )
 
             # 9. 완료

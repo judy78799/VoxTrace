@@ -66,6 +66,16 @@ export const api = {
     return request(`${API_BASE}/transcripts/${transcriptId}/result`)
   },
 
+  /** 화자 분리 이름표(SPEAKER_00 …)에 사람 이름 붙이기. 빈 문자열이면 뗀다 */
+  async putSpeakerNames(transcriptId: string, names: Record<string, string>): Promise<{ speaker_names: Record<string, string> }> {
+    return request(`${API_BASE}/transcripts/${transcriptId}/speakers`, json('PUT', { names }))
+  },
+
+  /** 구간 화자 고치기. null이면 AI 결과로 되돌림 */
+  async putSegmentSpeaker(segmentId: string, speaker: string | null): Promise<{ segment_id: string; speaker: string | null; edited_speaker: string | null }> {
+    return request(`${API_BASE}/transcripts/segments/${segmentId}/speaker`, json('PUT', { speaker }))
+  },
+
   /** 이 전사를 만들 때 쓴 설정 (다시 전사 창의 기본값) */
   async getRunSettings(transcriptId: string): Promise<RunSettings> {
     return request(`${API_BASE}/transcripts/${transcriptId}/settings`)

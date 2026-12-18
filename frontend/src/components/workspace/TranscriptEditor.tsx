@@ -6,6 +6,7 @@
  * - 맞음: 듣고 맞다고 확인한 구간. 끝까지 재생해야 체크할 수 있다. 구간 사이 빈 곳도 확인해야 검수가 끝난다
  * - 빠진 말 추가: AI가 인식하지 못한 말을 직접 넣는다 (시간 순서에서만 보인다)
  * - 더블클릭 또는 ✎: 바로 고치기 (Enter 저장, Esc 취소). 고친 구간은 경고가 풀린다
+ * - 화자: 구간마다 화자 표시, 눌러서 고치기 (AI 결과는 그대로 두고 따로 저장). 화자로 거르기
  */
 
 import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react'
@@ -16,7 +17,15 @@ import {
   displayText, hasWordConfidence, isEdited, lowWordCount, meanWordConfidence, sortedIndices, SORT_OPTIONS, wordLevel,
   type Edits, type Reviewed, type SortMode,
 } from '../../utils/quality'
+import { MIXED_THRESHOLD, mixedShare, speakerColor, speakerName, speakerOf } from '../../utils/speakers'
 import { UtteranceForm } from './UtteranceForm'
+
+/** 화자 분리 결과가 있을 때만 */
+export interface SpeakerContext {
+  labels: string[]
+  names: Record<string, string>
+  onChange: (index: number, speaker: string | null) => Promise<void>
+}
 
 interface TranscriptEditorProps {
   segments: TranscriptionSegment[]
@@ -44,22 +53,27 @@ interface TranscriptEditorProps {
   onAddUtterance: (value: UtteranceInput) => Promise<void>
   onUpdateUtterance: (id: string, value: UtteranceInput) => Promise<void>
   onDeleteUtterance: (id: string) => void
+  speakers: SpeakerContext | null
 }
 
 export function TranscriptEditor({
   segments, edits, selected, currentTime, playing, showFiltered, sortMode, onSortModeChange,
   onShowFilteredChange, onSelect, onSeek, onSave, onNoSpeech,
   review, reviewed, onReviewed, onGapReviewed, played, activeGap, onGapPlay, editRequest, getTime, onAddUtterance, onUpdateUtterance, onDeleteUtterance,
+  speakers,
 }: TranscriptEditorProps) {
+  const [speakerFilter, setSpeakerFilter] = useState<string>('all')
   const activeIndex = segments.findIndex((s) => currentTime >= s.start && currentTime < s.end)
   const filteredCount = segments.filter((s) => s.is_filtered).length
   const listRef = useRef<HTMLDivElement>(null)
 
   const sortable = useMemo(() => hasWordConfidence(segments), [segments])
   const sorted = sortMode !== 'time'
-  const order = useMemo(
-    () => sortedIndices(segments, edits, sortMode, reviewed), [segments, edits, sortMode, reviewed],
-  )
+  const filtering = speakers !== null && speakerFilter !== 'all'
+  const order = useMemo(() => {
+    const all = sortedIndices(segments, edits, sortMode, reviewed)
+    return filtering ? all.filter((i) => speakerOf(segments[i]) === speakerFilter) : all
+  }, [segments, edits, sortMode, reviewed, filtering, speakerFilter])
   // 열려 있는 빠진 말 입력창: 빈 곳 번호 또는 'toolbar'
   const [adding, setAdding] = useState<{ where: number | 'toolbar'; initial: UtteranceInput } | null>(null)
 
@@ -86,7 +100,7 @@ export function TranscriptEditor({
   // 시간 순서에서는 빈 곳과 직접 추가한 말을 구간 사이에 끼워 넣는다 (번호 = 바로 앞 구간, 맨 앞은 -1)
   const between = useMemo(() => {
     const map = new Map<number, (ReviewGap | Utterance)[]>()
-    if (sorted || !review) return map
+    if (sorted || !review || filtering) return map
     const put = (key: number, item: ReviewGap | Utterance) => map.set(key, [...(map.get(key) ?? []), item])
     review.gaps.forEach((g) => put(g.after_index, g))
     review.added.forEach((u) => {
@@ -163,6 +177,15 @@ export function TranscriptEditor({
             {SORT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </label>
+        {speakers && (
+          <label className="sort-control">
+            <span className="muted">화자</span>
+            <select value={speakerFilter} onChange={(e) => { setSpeakerFilter(e.target.value); e.target.blur() }}>
+              <option value="all">전체</option>
+              {speakers.labels.map((l) => <option key={l} value={l}>{speakerName(l, speakers.names)}</option>)}
+            </select>
+          </label>
+        )}
         {filteredCount > 0 && (
           <label className="check">
             <input type="checkbox" checked={showFiltered} onChange={(e) => onShowFilteredChange(e.target.checked)} />
@@ -201,6 +224,7 @@ export function TranscriptEditor({
               editRequest={editRequest?.target === `segment-${i}` ? editRequest.n : 0}
               onReviewed={onReviewed}
               onNoSpeech={onNoSpeech}
+              speakers={speakers}
             />}
             {renderBetween(i)}
             </Fragment>
@@ -283,11 +307,12 @@ interface SegmentRowProps {
   editRequest: number  // 0이 아니고 값이 바뀌면 편집을 연다
   onReviewed: (index: number, reviewed: boolean) => void
   onNoSpeech: (index: number) => Promise<void>
+  speakers: SpeakerContext | null
 }
 
 const SegmentRow = memo(function SegmentRow({
   index, segment, editedText, selected, showConfidence, activeTime, onSelect, onSeek, onSave,
-  reviewed, canReview, played, editRequest, onReviewed, onNoSpeech,
+  reviewed, canReview, played, editRequest, onReviewed, onNoSpeech, speakers,
 }: SegmentRowProps) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
@@ -370,6 +395,14 @@ const SegmentRow = memo(function SegmentRow({
         <button className="time-link" onClick={(e) => { e.stopPropagation(); onSelect(index); onSeek(segment.start) }}>
           {formatTime(segment.start)}
         </button>
+        {speakers && segment.id && (
+          <SpeakerSelect segment={segment} speakers={speakers} onChange={(v) => run(() => speakers.onChange(index, v))} disabled={saving} />
+        )}
+        {speakers && mixedShare(segment) >= MIXED_THRESHOLD && (
+          <span className="chip chip-muted" title={`이 구간 단어의 ${Math.round(mixedShare(segment) * 100)}%는 다른 화자가 말하는 시각입니다. 두 사람 말이 섞였을 수 있습니다`}>
+            화자 섞임?
+          </span>
+        )}
         {meanConfidence !== null && (
           <span className="muted small">평균 {Math.round(meanConfidence * 100)}% · 70% 미만 {lowWordCount(segment)}단어</span>
         )}
@@ -430,12 +463,15 @@ const SegmentRow = memo(function SegmentRow({
               const lead = w.word.match(/^\s*/)?.[0] ?? ''
               const level = wordLevel(w.probability)
               const isNow = activeTime !== null && activeTime >= w.start && activeTime < w.end
+              const otherSpeaker = speakers && w.speaker && segment.speaker && w.speaker !== segment.speaker && !segment.edited_speaker
+                ? speakerName(w.speaker, speakers.names) : null
               return (
                 <span key={j}>
                   {lead}
                   <span
-                    className={`word word-${level}${isNow ? ' is-now' : ''}`}
-                    data-tip={`신뢰도 ${Math.round(w.probability * 100)}% · ${formatTime(w.start, true)}`}
+                    className={`word word-${level}${isNow ? ' is-now' : ''}${otherSpeaker ? ' word-other-speaker' : ''}`}
+                    style={otherSpeaker ? { '--speaker-color': speakerColor(w.speaker) } as React.CSSProperties : undefined}
+                    data-tip={`신뢰도 ${Math.round(w.probability * 100)}% · ${formatTime(w.start, true)}${otherSpeaker ? ` · ${otherSpeaker} 시각` : ''}`}
                     onClick={(e) => { e.stopPropagation(); onSelect(index); onSeek(w.start) }}
                   >
                     {w.word.slice(lead.length)}
@@ -445,6 +481,43 @@ const SegmentRow = memo(function SegmentRow({
             })}
         </p>
       )}
+      {!editing && error && <div className="field-error">{error}</div>}
     </div>
   )
 })
+
+/** 구간 화자: 색 점 + 이름. 고르면 사용자 수정으로 저장 (AI 결과는 따로 남음) */
+function SpeakerSelect({ segment, speakers, onChange, disabled }: {
+  segment: TranscriptionSegment
+  speakers: SpeakerContext
+  onChange: (speaker: string | null) => void
+  disabled: boolean
+}) {
+  const current = speakerOf(segment)
+  const edited = !!segment.edited_speaker
+  return (
+    <label
+      className={`speaker-chip ${edited ? 'is-edited' : ''}`}
+      style={{ '--speaker-color': speakerColor(current) } as React.CSSProperties}
+      title={edited ? `직접 고침 (AI: ${speakerName(segment.speaker, speakers.names)})` : '화자 분리 결과 (AI). 눌러서 고칠 수 있습니다'}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <select
+        value={current ?? ''}
+        disabled={disabled}
+        aria-label="화자"
+        onChange={(e) => {
+          const v = e.target.value || null
+          onChange(v === segment.speaker ? null : v)
+          e.target.blur()
+        }}
+      >
+        {!current && <option value="">화자 모름</option>}
+        {speakers.labels.map((l) => (
+          <option key={l} value={l}>{speakerName(l, speakers.names)}{l === segment.speaker && edited ? ' (AI 결과)' : ''}</option>
+        ))}
+      </select>
+      {edited && <span className="speaker-edited">고침</span>}
+    </label>
+  )
+}

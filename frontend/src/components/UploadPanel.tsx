@@ -4,6 +4,7 @@
 
 import { useRef, useState } from 'react'
 import { formatFileSize } from '../utils/format'
+import { ParticipantsInput } from './ParticipantsInput'
 
 export interface TranscribeOptions {
   enableEnhancement: boolean
@@ -13,6 +14,17 @@ export interface TranscribeOptions {
   /** 통제 실험용. 비우면 서버 기본값 (VAD 0.2, 환각 침묵 2.0초) */
   vadThreshold?: number | null
   hallucinationSilenceThreshold?: number | null
+  /** 화자 분리 (2026-12-19). 화자 수 null = 모름 → 자동 추정 */
+  enableDiarization?: boolean
+  numSpeakers?: number | null
+  participants?: string[]
+}
+
+/** 참여자 이름을 인식 힌트(initial_prompt) 앞에 붙인다. 이미 들어 있는 이름은 다시 넣지 않는다 */
+export function promptWithNames(prompt: string, names: string[]): string {
+  const missing = names.filter((n) => !prompt.includes(n))
+  if (!missing.length) return prompt.trim()
+  return [missing.join(', '), prompt.trim()].filter(Boolean).join('. ')
 }
 
 interface UploadPanelProps {
@@ -34,7 +46,11 @@ export function UploadPanel({ busy, error, onStart }: UploadPanelProps) {
     enableVad: true,
     enableAutoFilter: false,
     initialPrompt: '',
+    enableDiarization: true,
+    numSpeakers: null,
+    participants: [],
   })
+  const [namesAsHint, setNamesAsHint] = useState(false)
 
   const pick = (f: File | null | undefined) => {
     if (!f) return
@@ -96,14 +112,36 @@ export function UploadPanel({ busy, error, onStart }: UploadPanelProps) {
         onChange={(e) => pick(e.target.files?.[0])}
       />
 
+      <section className="upload-speakers" aria-label="화자">
+        <Toggle
+          checked={!!options.enableDiarization}
+          onChange={(v) => set('enableDiarization', v)}
+          title="화자 나누기"
+          hint="누가 말했는지 구간마다 화자를 붙입니다. 7분 녹음에 20초 정도 더 걸립니다."
+        />
+        {options.enableDiarization && (
+          <ParticipantsInput
+            numSpeakers={options.numSpeakers ?? null}
+            participants={options.participants ?? []}
+            onChange={({ numSpeakers, participants }) => setOptions((o) => ({ ...o, numSpeakers, participants }))}
+          />
+        )}
+        {options.enableDiarization && (options.participants?.length ?? 0) > 0 && (
+          <label className="check">
+            <input type="checkbox" checked={namesAsHint} onChange={(e) => setNamesAsHint(e.target.checked)} />
+            이름을 인식 힌트에도 넣기 <span className="muted small">— 이름을 더 정확히 받아 적지만, 조용한 구간에 이름이 지어내져 나올 수 있습니다</span>
+          </label>
+        )}
+      </section>
+
       <label className="field">
-        <span className="field-label">참석자 이름 · 전문 용어 <em>선택</em></span>
+        <span className="field-label">인식 힌트 · 전문 용어 <em>선택</em></span>
         <textarea
           value={options.initialPrompt}
           onChange={(e) => set('initialPrompt', e.target.value)}
           maxLength={1000}
           rows={2}
-          placeholder="예: 회의록. 홍길동 선임, 김철수 책임. 연차, 결재, 정산"
+          placeholder="예: 회의록. 연차, 결재, 정산"
         />
         <span className="field-hint">
           인식률을 높여 주지만, 소리가 거의 없는 구간에 이 문구가 그대로 나올 수 있습니다. 그런 구간은 낮은 신뢰도로 표시됩니다.
@@ -141,7 +179,16 @@ export function UploadPanel({ busy, error, onStart }: UploadPanelProps) {
       <button
         className="btn btn-primary btn-block"
         disabled={!file || busy}
-        onClick={() => file && onStart(file, options)}
+        onClick={() => {
+          if (!file) return
+          const names = options.enableDiarization ? options.participants ?? [] : []
+          onStart(file, {
+            ...options,
+            participants: names,
+            numSpeakers: options.enableDiarization ? options.numSpeakers : null,
+            initialPrompt: namesAsHint && names.length ? promptWithNames(options.initialPrompt, names) : options.initialPrompt,
+          })
+        }}
       >
         {busy ? '업로드 중…' : '전사 시작'}
       </button>

@@ -35,11 +35,15 @@ ADDED_COLUMNS: dict[str, list[tuple[str, str]]] = {
     "transcripts": [
         ("initial_prompt", "TEXT"),    # 2026-12-14
         ("decode_options", "JSON"),    # 2026-12-14
+        ("participants", "JSON"),      # 2026-12-19
+        ("num_speakers", "INTEGER"),   # 2026-12-19
+        ("speaker_names", "JSON"),     # 2026-12-19
     ],
     "transcript_segments": [
         ("words", "JSON"),             # 2026-12-15
         ("compression_ratio", "FLOAT"),  # 2026-12-15
         ("reviewed_at", "DATETIME"),   # 2026-12-17
+        ("edited_speaker", "VARCHAR(50)"),  # 2026-12-19
     ],
     "reference_texts": [
         ("source_transcript_id", "VARCHAR(36)"),  # 2026-12-17

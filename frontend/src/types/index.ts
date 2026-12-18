@@ -25,6 +25,7 @@ export interface WordTiming {
   start: number
   end: number
   probability: number  // Whisper 단어 확률 (0-1)
+  speaker?: string | null  // 화자 분리 결과: 그 시각에 가장 많이 겹친 화자
 }
 
 export interface TranscriptionSegment {
@@ -33,7 +34,8 @@ export interface TranscriptionSegment {
   end: number
   text: string
   edited_text?: string | null  // 저장된 사용자 수정본. 빈 문자열 = 말소리 없음
-  speaker?: string
+  speaker?: string | null  // 화자 분리 결과 (AI). SPEAKER_00 = 처음 말한 사람
+  edited_speaker?: string | null  // 사용자가 고친 화자
   confidence?: number | null
   quality_flags?: QualityFlag[]
   is_suspicious?: boolean
@@ -79,6 +81,17 @@ export interface SignalAnalysis {
   quality_issues: string[]
 }
 
+/** 화자 분리 상태와 사용자가 준 화자 정보 (backend DiarizationInfo) */
+export interface DiarizationInfo {
+  enabled: boolean
+  found_speakers: number | null
+  num_speakers_requested: number | null  // null = 모름 → 자동 추정
+  participants: string[]
+  speaker_names: Record<string, string>  // { SPEAKER_00: '이름' }
+  processing_time: number | null
+  error: string | null
+}
+
 export interface TranscriptionResult {
   file_id: string
   transcript_id?: string
@@ -96,6 +109,7 @@ export interface TranscriptionResult {
   enhancement_requested?: boolean
   enhanced_audio_available?: boolean
   audio_available?: boolean
+  diarization?: DiarizationInfo | null
 }
 
 /** 저장된 전사 목록의 한 줄 */
@@ -124,6 +138,9 @@ export interface RunSettings {
   hallucination_silence_threshold: number | null
   enable_enhancement: boolean
   initial_prompt: string | null
+  enable_diarization: boolean
+  num_speakers: number | null
+  participants: string[]
 }
 
 /** 같은 녹음의 전사 한 번 (backend RunSummary). 지표는 AI 원문 기준, 정답이 없으면 null */

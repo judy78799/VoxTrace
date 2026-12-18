@@ -39,6 +39,9 @@ class TranscriptionRequest(BaseModel):
     )
     # 통제 실험용. 비우면 기본값 (VAD 0.2, 환각 침묵 2.0초). 실제 값은 transcripts.decode_options에 남는다
     vad_threshold: Optional[float] = Field(None, ge=0.05, le=0.95)
+    # 화자 분리 (2026-12-19). 화자 수를 모르면 비운다. 참여자 이름은 화자에 이름을 붙일 때 고를 목록
+    num_speakers: Optional[int] = Field(None, ge=1, le=10)
+    participants: list[str] = Field(default_factory=list, max_length=10)
     hallucination_silence_threshold: Optional[float] = Field(None, ge=0.5, le=10.0)
 
 
@@ -57,6 +60,7 @@ class WordTiming(BaseModel):
     start: float
     end: float
     probability: float = Field(..., ge=0.0, le=1.0)
+    speaker: Optional[str] = Field(None, description="화자 분리 결과 (그 시각에 가장 많이 겹친 화자)")
 
 
 class TranscriptionSegment(BaseModel):
@@ -67,7 +71,8 @@ class TranscriptionSegment(BaseModel):
     end: float = Field(..., description="End time in seconds")
     text: str
     edited_text: Optional[str] = Field(None, description="사용자 수정본. None = 수정 안 함, 빈 문자열 = 말소리 없음")
-    speaker: Optional[str] = None
+    speaker: Optional[str] = Field(None, description="화자 분리 결과 (AI). SPEAKER_00 = 처음 말한 사람")
+    edited_speaker: Optional[str] = Field(None, description="사용자가 고친 화자")
     confidence: Optional[float] = Field(None, ge=0.0, le=1.0)
 
     # Post-processing quality flags
@@ -136,6 +141,18 @@ class SignalAnalysis(BaseModel):
     quality_issues: list[str] = Field(default_factory=list, description="감지된 품질 문제")
 
 
+class DiarizationInfo(BaseModel):
+    """화자 분리 상태와 사용자가 준 화자 정보"""
+
+    enabled: bool  # 화자 분리를 돌려 결과가 있음
+    found_speakers: Optional[int] = None
+    num_speakers_requested: Optional[int] = None  # 사용자가 알려 준 화자 수 (None = 모름 → 자동 추정)
+    participants: list[str] = Field(default_factory=list)
+    speaker_names: dict[str, str] = Field(default_factory=dict)  # {"SPEAKER_00": "이름"}
+    processing_time: Optional[float] = None
+    error: Optional[str] = None  # 화자 분리를 요청했지만 실패한 이유
+
+
 class TranscriptionResult(BaseModel):
     """Complete transcription result"""
 
@@ -157,3 +174,4 @@ class TranscriptionResult(BaseModel):
     enhancement_requested: bool = Field(False, description="잡음 제거를 켜고 전사했는지")
     enhanced_audio_available: bool = Field(False, description="잡음 제거 오디오를 재생할 수 있는지")
     audio_available: bool = Field(True, description="원본 오디오 파일이 남아 있는지")
+    diarization: Optional[DiarizationInfo] = None

@@ -4,7 +4,7 @@
 
 export const STAGES = [
   { label: '오디오 전처리', steps: ['loading', 'analyzing', 'enhancing', 'vad'] },
-  { label: 'AI 음성 인식', steps: ['transcribing'] },
+  { label: 'AI 음성 인식', steps: ['transcribing', 'diarizing'] },
   { label: '텍스트 정제', steps: ['saving', 'post_processing', 'complete'] },
 ] as const
 
@@ -61,7 +61,7 @@ export function ProcessingView({ filename, step, progress, error, onRetry, onCan
           </>
         ) : (
           <>
-            <p className="processing-message">{STAGE_MESSAGES[stage]}</p>
+            <p className="processing-message">{step === 'diarizing' ? '누가 말했는지 화자를 나누고 있습니다' : STAGE_MESSAGES[stage]}</p>
             <div className="progress">
               <div className="progress-fill" style={{ width: `${Math.min(progress, 100)}%` }} />
             </div>

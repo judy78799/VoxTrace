@@ -58,6 +58,8 @@ export interface SegmentAnalysis {
   words: WordAnalysis[]
   tag: ErrorTag | null
   guess: ErrorGuess | null  // 정답이 없거나 오류가 2자 미만이면 null
+  speaker: string | null  // 사용자가 고친 화자 우선
+  mixed_speakers: boolean  // 다른 화자 단어가 25% 이상
 }
 
 export interface MissedGap {
@@ -104,4 +106,5 @@ export interface TranscriptAnalysis {
   profile: FileProfile
   segments: SegmentAnalysis[]
   missed_gaps: MissedGap[]
+  diarized: boolean
 }

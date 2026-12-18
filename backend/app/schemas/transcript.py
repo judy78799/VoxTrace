@@ -128,6 +128,9 @@ class RunSettings(BaseModel):
     hallucination_silence_threshold: Optional[float] = None
     enable_enhancement: bool
     initial_prompt: Optional[str] = None  # 이 컴퓨터의 DB에만 있음
+    enable_diarization: bool = False
+    num_speakers: Optional[int] = None
+    participants: list[str] = Field(default_factory=list)
 
 
 class RunSummary(BaseModel):
@@ -145,3 +148,15 @@ class RunSummary(BaseModel):
     deletions: Optional[int] = None
     insertions: Optional[int] = None
     missed_chars: Optional[int] = None  # 구간 사이에서 통째로 빠진 정답 글자
+
+
+class SpeakerNamesIn(BaseModel):
+    """화자 분리 이름(SPEAKER_00 …)에 사람 이름 붙이기. 빈 문자열이면 이름을 뗀다"""
+
+    names: dict[str, str] = Field(..., max_length=20)
+
+
+class SegmentSpeakerIn(BaseModel):
+    """구간 화자 고치기. None이면 AI 결과로 되돌림"""
+
+    speaker: Optional[str] = Field(None, max_length=50)

@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.audio import build_response_segments, find_enhanced_audio
+from app.api.audio import build_response_segments, diarization_info, find_enhanced_audio
 from app.db.base import get_db
 from app.db.models import (
     AddedUtterance,
@@ -118,6 +118,7 @@ async def get_transcript_result(transcript_id: str, db: AsyncSession = Depends(g
             "confidence": s.confidence if s.confidence is not None else 1.0,
             "compression_ratio": s.compression_ratio,
             "words": s.words or [], "word_confidence": word_confidence(s.words),
+            "speaker": s.speaker,
         }
         for s in segs
     ], auto_filter=False)
@@ -125,6 +126,7 @@ async def get_transcript_result(transcript_id: str, db: AsyncSession = Depends(g
     for out, s in zip(response_segments, segs):
         out.confidence = s.confidence
         out.edited_text = (s.edited_text or "") if s.is_edited else None
+        out.edited_speaker = s.edited_speaker
 
     options = transcript.decode_options
     vad = None
@@ -174,6 +176,7 @@ async def get_transcript_result(transcript_id: str, db: AsyncSession = Depends(g
         enhancement_requested=transcript.enhancement_enabled,
         enhanced_audio_available=bool(transcript.enhancement_enabled and find_enhanced_audio(audio.original_path)),
         audio_available=Path(audio.original_path).is_file(),
+        diarization=diarization_info(transcript),
     )
 
 
@@ -189,6 +192,9 @@ def run_settings(t: Transcript) -> RunSettings:
         hallucination_silence_threshold=options.get("hallucination_silence_threshold"),
         enable_enhancement=bool(t.enhancement_enabled),
         initial_prompt=t.initial_prompt,
+        enable_diarization=bool(options.get("diarization")),
+        num_speakers=t.num_speakers,
+        participants=t.participants or [],
     )
 
 

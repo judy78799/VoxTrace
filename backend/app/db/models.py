@@ -93,6 +93,11 @@ class Transcript(Base):
     initial_prompt: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     decode_options: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
 
+    # 화자 정보 (2026-12-19). 사용자가 녹음을 올릴 때 알려 준 것과, 화자 분리 결과에 붙인 이름
+    participants: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)  # ["홍길동", ...] 입력 순서
+    num_speakers: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # 사용자가 알려 준 화자 수 (None = 모름)
+    speaker_names: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)  # {"SPEAKER_00": "홍길동"} 사용자가 정함
+
     # Timing
     processing_time: Mapped[float] = mapped_column(Float, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
@@ -113,7 +118,8 @@ class TranscriptSegment(Base):
     # Original AI output (immutable)
     original_text: Mapped[str] = mapped_column(Text, nullable=False)
     confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    speaker: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    speaker: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)  # 화자 분리 결과 (AI, 불변)
+    edited_speaker: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)  # 사용자가 고친 화자 (2026-12-19)
 
     # User-edited version (if modified)
     edited_text: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

@@ -4,6 +4,7 @@ Transcript Management API
 Handles transcript editing, history tracking, and export
 """
 
+import json
 import uuid
 from datetime import datetime
 
@@ -30,6 +31,8 @@ from app.schemas.transcript import (
     ReviewState,
     SegmentEditRequest,
     SegmentEditResponse,
+    SegmentSpeakerIn,
+    SpeakerNamesIn,
     TranscriptUpdate,
     TranscriptHistory,
     TranscriptExport,
@@ -313,3 +316,48 @@ async def export_transcript(file_id: str, export_config: TranscriptExport):
         return PlainTextResponse(content=content)
 
     return {"status": "exported", "format": export_config.format, "file_id": file_id}
+
+
+# ---------------------------------------------------------------------------
+# 화자 (2026-12-19): 화자 분리 결과(AI)는 그대로 두고 사용자 이름·수정을 따로 저장한다
+# ---------------------------------------------------------------------------
+
+@router.put("/{transcript_id}/speakers")
+async def put_speaker_names(transcript_id: str, body: SpeakerNamesIn, db: AsyncSession = Depends(get_db)):
+    """화자 분리 이름(SPEAKER_00 …)에 사람 이름을 붙인다. 보낸 화자만 바뀌고 빈 이름은 뗀다"""
+    t = await db.get(Transcript, transcript_id)
+    if not t:
+        raise HTTPException(status_code=404, detail=f"Transcript not found: {transcript_id}")
+    before = dict(t.speaker_names or {})
+    after = dict(before)
+    for label, name in body.names.items():
+        name = " ".join(name.split())[:50]
+        if not label.startswith("SPEAKER_") or len(label) > 20:
+            raise HTTPException(status_code=422, detail=f"화자 이름표가 올바르지 않습니다: {label}")
+        if name:
+            after[label] = name
+        else:
+            after.pop(label, None)
+    if after != before:
+        t.speaker_names = after
+        _log_edit(db, transcript_id, json.dumps(before, ensure_ascii=False), json.dumps(after, ensure_ascii=False),
+                  "speaker", "화자 이름")
+        await db.commit()
+    return {"speaker_names": after}
+
+
+@router.put("/segments/{segment_id}/speaker")
+async def put_segment_speaker(segment_id: str, body: SegmentSpeakerIn, db: AsyncSession = Depends(get_db)):
+    """구간 화자를 고친다. AI 결과와 같거나 None이면 수정을 지운다"""
+    seg = await db.get(TranscriptSegment, segment_id)
+    if not seg:
+        raise HTTPException(status_code=404, detail=f"Segment not found: {segment_id}")
+    new = body.speaker if body.speaker and body.speaker != seg.speaker else None
+    if new is not None and not new.startswith("SPEAKER_"):
+        raise HTTPException(status_code=422, detail="화자 이름표가 올바르지 않습니다")
+    if new != seg.edited_speaker:
+        _log_edit(db, seg.id, seg.edited_speaker or seg.speaker or "", new or seg.speaker or "", "speaker",
+                  "AI 화자로 되돌림" if new is None else None)
+        seg.edited_speaker = new
+        await db.commit()
+    return {"segment_id": seg.id, "speaker": seg.speaker, "edited_speaker": seg.edited_speaker}
