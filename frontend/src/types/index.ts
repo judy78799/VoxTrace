@@ -128,6 +128,9 @@ export interface TranscriptSummary {
   cer: number | null
   has_word_confidence: boolean
   audio_available: boolean
+  /** 녹음의 현재 프로젝트 (옮긴 것 반영) */
+  project_id: string | null
+  project_name: string | null
 }
 
 /** 전사할 때 쓴 설정 (backend RunSettings). 기록이 없으면 null */
@@ -173,7 +176,18 @@ export interface ProjectResponse {
   description?: string
   created_at: string
   updated_at: string
+  /** 지금 이 프로젝트에 있는 녹음 수 (옮긴 것 반영) */
   file_count: number
+  /** 프로젝트를 고르지 않고 올린 녹음이 들어가는 곳. 이름 바꾸기·삭제 불가 */
+  is_default: boolean
+}
+
+/** 녹음을 다른 프로젝트로 옮긴 결과 (audio_files는 그대로, 옮긴 기록만 추가) */
+export interface ProjectMoveResponse {
+  file_id: string
+  from_project_id: string
+  project_id: string
+  moved: boolean
 }
 
 export interface HealthStatus {

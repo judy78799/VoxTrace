@@ -14,10 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.audio import build_response_segments, diarization_info, find_enhanced_audio
 from app.db.base import get_db
+from app.db.projects import current_project_ids
 from app.db.models import (
     AddedUtterance,
     AudioFile,
     AudioQualityAnalysis,
+    Project,
     ReferenceText,
     ReviewedGap,
     Transcript,
@@ -65,6 +67,8 @@ async def list_transcripts(db: AsyncSession = Depends(get_db)):
         select(AddedUtterance.transcript_id, func.count()).group_by(AddedUtterance.transcript_id)
     )).all())
     references = {r.audio_file_id: r.text for r in (await db.execute(select(ReferenceText))).scalars()}
+    project_of = await current_project_ids(db)
+    project_names = dict((await db.execute(select(Project.id, Project.name))).all())
 
     def build() -> list[TranscriptSummary]:
         cleaned = {k: clean_reference(v) for k, v in references.items()}
@@ -86,6 +90,8 @@ async def list_transcripts(db: AsyncSession = Depends(get_db)):
                 cer=cer,
                 has_word_confidence=any(s.has_words for s in segs),
                 audio_available=Path(audio.original_path).is_file(),
+                project_id=project_of.get(audio.id),
+                project_name=project_names.get(project_of.get(audio.id)),
             ))
         return out
 

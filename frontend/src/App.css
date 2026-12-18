@@ -703,3 +703,25 @@ kbd {
   background: var(--raised); border: 1px solid var(--border-strong); color: var(--text); font-size: 13px;
 }
 .speaker-chip::after { content: '▾'; font-size: 9px; color: var(--muted); margin-left: -2px; pointer-events: none; }
+
+/* 프로젝트 (2026-12-19) */
+.project-bar { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; }
+.project-bar-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.project-select { display: flex; align-items: center; gap: 8px; }
+.project-select select, .project-form input, .library-move {
+  height: 32px; padding: 0 10px; font-size: 13px; color: var(--text);
+  background: var(--panel-2); border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+}
+.project-select select { min-width: 220px; }
+.project-form { display: flex; align-items: center; gap: 8px; }
+.project-form input { width: 220px; }
+.project-select select:focus, .project-form input:focus, .library-move:focus {
+  outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.project-actions { display: flex; gap: 6px; }
+.library-row { display: flex; align-items: center; gap: 8px; }
+.library-row .library-item { flex: 1; min-width: 0; }
+.library-move { width: 132px; flex-shrink: 0; height: 28px; font-size: 12px; color: var(--muted); }
+@media (max-width: 560px) {
+  .library-move { width: 96px; }
+}

@@ -50,6 +50,23 @@ class AudioFile(Base):
     uploaded_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
 
+class ProjectMove(Base):
+    """
+    녹음을 다른 프로젝트로 옮긴 기록 (2026-12-19, 추가만 하고 고치거나 지우지 않음)
+
+    audio_files는 불변이라 project_id(업로드한 프로젝트)를 고치지 않는다.
+    녹음의 현재 프로젝트 = 가장 최근 기록의 to_project_id, 기록이 없으면 audio_files.project_id
+    """
+
+    __tablename__ = "project_moves"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    audio_file_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    from_project_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    to_project_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    moved_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+
 class ProcessedAudio(Base):
     """Processed audio variants (noise reduction, dereverberation, etc.)"""
 

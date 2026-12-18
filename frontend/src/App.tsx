@@ -2,16 +2,20 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import './App.css'
 import { LibraryPanel } from './components/LibraryPanel'
 import { ProcessingView } from './components/ProcessingView'
+import { ALL_PROJECTS, ProjectBar } from './components/ProjectBar'
 import { StatusDot } from './components/StatusDot'
 import { UploadPanel, type TranscribeOptions } from './components/UploadPanel'
 import { Workspace } from './components/workspace/Workspace'
 import { api } from './services/api'
-import type { AudioUploadResponse, TranscriptionResult } from './types'
+import type { AudioUploadResponse, ProjectResponse, TranscriptionResult } from './types'
 
 /** 주소의 #/t/<전사 id>: 새로고침이나 뒤로 가기로도 같은 전사가 열린다 */
 const idFromHash = () => window.location.hash.match(/^#\/t\/([\w-]+)$/)?.[1] ?? null
 
 type Phase = 'upload' | 'processing' | 'workspace'
+
+/** 마지막으로 고른 프로젝트를 기억한다 */
+const PROJECT_KEY = 'voxtrace.project'
 
 function App() {
   const [phase, setPhase] = useState<Phase>('upload')
@@ -27,6 +31,27 @@ function App() {
   const [opening, setOpening] = useState<string | null>(idFromHash)
   const [openError, setOpenError] = useState<string | null>(null)
   const openIdRef = useRef<string | null>(null)  // 지금 열려 있거나 여는 중인 전사
+
+  const [projects, setProjects] = useState<ProjectResponse[] | null>(null)
+  const [projectId, setProjectId] = useState<string>(() => localStorage.getItem(PROJECT_KEY) ?? ALL_PROJECTS)
+
+  const selectProject = useCallback((id: string) => {
+    setProjectId(id)
+    localStorage.setItem(PROJECT_KEY, id)
+  }, [])
+
+  const loadProjects = useCallback(async () => {
+    try {
+      const list = await api.listProjects()
+      setProjects(list)
+      // 다른 곳에서 지워진 프로젝트를 고르고 있었다면 '모든 프로젝트'로
+      setProjectId((cur) => (cur === ALL_PROJECTS || list.some((p) => p.id === cur) ? cur : ALL_PROJECTS))
+    } catch {
+      setProjects([])  // 서버가 꺼져 있으면 프로젝트 없이 쓴다 (업로드는 기본 프로젝트로)
+    }
+  }, [])
+
+  useEffect(() => { void loadProjects() }, [loadProjects])
 
   useEffect(() => () => sourceRef.current?.close(), [])
 
@@ -132,7 +157,8 @@ function App() {
     setUploading(true)
     setError(null)
     try {
-      const res = await api.uploadAudio(file)
+      const res = await api.uploadAudio(file, projectId === ALL_PROJECTS ? null : projectId)
+      void loadProjects()  // 프로젝트별 녹음 수
       setUploaded(res)
       setOptions(opts)
       transcribe(res, opts)
@@ -196,8 +222,16 @@ function App() {
         />
       ) : (
         <div className="home">
+          <ProjectBar projects={projects} selected={projectId} onSelect={selectProject} onChanged={loadProjects} />
           <UploadPanel busy={uploading} error={error} onStart={start} />
-          <LibraryPanel opening={opening} error={openError} onOpen={(id) => { window.location.hash = `/t/${id}` }} />
+          <LibraryPanel
+            opening={opening}
+            error={openError}
+            onOpen={(id) => { window.location.hash = `/t/${id}` }}
+            projectId={projectId}
+            projects={projects}
+            onMoved={loadProjects}
+          />
         </div>
       )}
     </div>

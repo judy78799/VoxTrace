@@ -117,6 +117,8 @@ class TranscriptSummary(BaseModel):
     cer: Optional[float] = None  # AI 원문 기준, 정답이 없으면 None
     has_word_confidence: bool  # 2026-12-15 이전 전사는 단어 확률이 저장되지 않았다
     audio_available: bool
+    project_id: Optional[str] = None  # 녹음의 현재 프로젝트 (옮긴 것 반영)
+    project_name: Optional[str] = None
 
 
 class RunSettings(BaseModel):

@@ -2,13 +2,19 @@
 
 import { useEffect, useState } from 'react'
 import { api } from '../services/api'
-import type { TranscriptSummary } from '../types'
+import type { ProjectResponse, TranscriptSummary } from '../types'
 import { formatPercent, formatTime } from '../utils/format'
+import { ALL_PROJECTS, projectLabel } from './ProjectBar'
 
 interface LibraryPanelProps {
   opening: string | null
   error: string | null
   onOpen: (transcriptId: string) => void
+  /** 고른 프로젝트 (ALL_PROJECTS = 모두) */
+  projectId: string
+  projects: ProjectResponse[] | null
+  /** 녹음을 옮긴 뒤 프로젝트별 개수 다시 불러오기 */
+  onMoved: () => Promise<void>
 }
 
 const PAGE = 12
@@ -16,9 +22,11 @@ const PAGE = 12
 /** macOS에서 올린 파일 이름은 한글이 자모로 풀려 있어 합친 뒤 비교한다 */
 const normalize = (s: string) => s.normalize('NFC').toLowerCase()
 
-export function LibraryPanel({ opening, error, onOpen }: LibraryPanelProps) {
+export function LibraryPanel({ opening, error, onOpen, projectId, projects, onMoved }: LibraryPanelProps) {
   const [items, setItems] = useState<TranscriptSummary[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [moveError, setMoveError] = useState<string | null>(null)
+  const [moving, setMoving] = useState<string | null>(null)  // 옮기는 중인 녹음 id
   const [query, setQuery] = useState('')
   const [limit, setLimit] = useState(PAGE)
 
@@ -26,15 +34,34 @@ export function LibraryPanel({ opening, error, onOpen }: LibraryPanelProps) {
     api.listTranscripts().then(setItems).catch((e) => setLoadError(e instanceof Error ? e.message : '목록을 불러오지 못했습니다'))
   }, [])
 
+  useEffect(() => { setLimit(PAGE) }, [projectId])
+
+  /** 녹음 하나를 옮기면 그 녹음의 전사(다시 전사한 것 포함)가 모두 함께 옮겨진다 */
+  const move = async (fileId: string, target: string) => {
+    setMoving(fileId)
+    setMoveError(null)
+    try {
+      await api.moveFile(target, fileId)
+      const name = projects?.find((p) => p.id === target)?.name ?? null
+      setItems((cur) => cur?.map((t) => (t.file_id === fileId ? { ...t, project_id: target, project_name: name } : t)) ?? cur)
+      await onMoved()
+    } catch (e) {
+      setMoveError(e instanceof Error ? e.message : '옮기지 못했습니다')
+    } finally {
+      setMoving(null)
+    }
+  }
+
+  const inProject = items?.filter((t) => projectId === ALL_PROJECTS || t.project_id === projectId) ?? []
   const q = normalize(query.trim())
-  const found = items?.filter((t) => !q || normalize(t.filename).includes(q)) ?? []
+  const found = inProject.filter((t) => !q || normalize(t.filename).includes(q))
   const shown = found.slice(0, limit)
 
   return (
     <section className="library" aria-label="저장된 전사">
       <div className="library-head">
-        <h2>저장된 전사 {items && <span className="muted">{items.length}</span>}</h2>
-        {items && items.length > 0 && (
+        <h2>저장된 전사 {items && <span className="muted">{inProject.length}</span>}</h2>
+        {inProject.length > 0 && (
           <input
             type="search"
             value={query}
@@ -45,15 +72,16 @@ export function LibraryPanel({ opening, error, onOpen }: LibraryPanelProps) {
         )}
       </div>
 
-      {(error ?? loadError) && <div className="alert alert-error">{error ?? loadError}</div>}
+      {(error ?? loadError ?? moveError) && <div className="alert alert-error">{error ?? loadError ?? moveError}</div>}
       {!items && !loadError && <p className="muted">불러오는 중…</p>}
       {items?.length === 0 && <p className="muted">아직 전사한 녹음이 없습니다. 파일을 올려 첫 전사를 시작하세요.</p>}
-      {items && items.length > 0 && found.length === 0 && <p className="muted">이름이 맞는 파일이 없습니다.</p>}
+      {items && items.length > 0 && inProject.length === 0 && <p className="muted">이 프로젝트에는 아직 전사한 녹음이 없습니다.</p>}
+      {inProject.length > 0 && found.length === 0 && <p className="muted">이름이 맞는 파일이 없습니다.</p>}
 
       {shown.length > 0 && (
         <ul className="library-list">
           {shown.map((t) => (
-            <li key={t.transcript_id}>
+            <li key={t.transcript_id} className="library-row">
               <button className="library-item" disabled={opening !== null} onClick={() => onOpen(t.transcript_id)}>
                 <span className="library-main">
                   <span className="library-name" title={t.filename}>{t.filename.normalize('NFC')}</span>
@@ -82,6 +110,18 @@ export function LibraryPanel({ opening, error, onOpen }: LibraryPanelProps) {
                 </span>
                 <span className="library-open">{opening === t.transcript_id ? '여는 중…' : '열기'}</span>
               </button>
+              {projects && projects.length > 1 && t.project_id && (
+                <select
+                  className="library-move"
+                  value={t.project_id}
+                  disabled={moving !== null || opening !== null}
+                  aria-label={`${t.filename.normalize('NFC')} 프로젝트 옮기기`}
+                  title="녹음을 다른 프로젝트로 옮기기 (이 녹음의 전사가 모두 함께 옮겨집니다)"
+                  onChange={(e) => void move(t.file_id, e.target.value)}
+                >
+                  {projects.map((p) => <option key={p.id} value={p.id}>{projectLabel(p)}</option>)}
+                </select>
+              )}
             </li>
           ))}
         </ul>

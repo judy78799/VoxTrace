@@ -12,6 +12,15 @@ VoxTrace 프로젝트의 모든 중요한 변경사항은 이 문서에 기록�
 ### 2026-12-19
 
 #### Added
+- **프로젝트 기능** (설계 문서 0단계: `docs/2026-12-19-transcript-suggestions-design.md`)
+  - `api/projects.py`의 더미 응답을 DB 기반으로 교체: 목록(녹음 수 포함)·만들기·이름 바꾸기·빈 프로젝트 지우기
+  - 녹음 옮기기 `PUT /api/projects/{project_id}/files/{file_id}`: `audio_files`는 그대로 두고
+    `project_moves`에 기록만 추가 (현재 프로젝트 = 가장 최근에 옮긴 곳, 없으면 업로드한 곳)
+  - 기본 프로젝트는 이름 바꾸기·삭제 불가, 프로젝트 이름 중복 불가
+  - 전사 목록에 `project_id`, `project_name`
+  - 첫 화면: 프로젝트 고르기·만들기·이름 바꾸기·지우기, 고른 프로젝트로 업로드, 목록을 프로젝트로 거르기,
+    녹음마다 프로젝트 옮기기 (마지막 선택은 브라우저에 기억)
+  - 테스트: `backend/tests/test_projects.py`
 - **지각 품질(추정 PESQ)과 전사 오류 관계 분석** (`backend/app/evaluation/perceptual_quality.py`)
   - TorchAudio-SQUIM으로 원본 없이 PESQ·STOI·SI-SDR 추정 (torchaudio 내장, 추가 패키지 없음)
   - 정답을 전사 구간에 정렬해 구간별 CER과 비교: Spearman 상관, 5분위별 CER, 순위 회귀 R²

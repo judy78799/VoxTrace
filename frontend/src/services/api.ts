@@ -7,6 +7,7 @@ import type {
   AudioUploadResponse,
   TranscriptionResult,
   ProjectResponse,
+  ProjectMoveResponse,
   HealthStatus,
   SegmentEditResponse,
   TranscriptSummary,
@@ -42,9 +43,11 @@ export const api = {
   },
 
   // Audio operations
-  async uploadAudio(file: File): Promise<AudioUploadResponse> {
+  /** projectId가 없으면 기본 프로젝트에 들어간다 */
+  async uploadAudio(file: File, projectId?: string | null): Promise<AudioUploadResponse> {
     const formData = new FormData()
     formData.append('file', file)
+    if (projectId) formData.append('project_id', projectId)
 
     const res = await fetch(`${API_BASE}/audio/upload`, {
       method: 'POST',
@@ -204,21 +207,24 @@ export const api = {
 
   // Project operations
   async listProjects(): Promise<ProjectResponse[]> {
-    const res = await fetch(`${API_BASE}/projects/`)
-    return res.json()
+    return request(`${API_BASE}/projects/`)
   },
 
   async createProject(name: string, description?: string): Promise<ProjectResponse> {
-    const res = await fetch(`${API_BASE}/projects/`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, description }),
-    })
-    return res.json()
+    return request(`${API_BASE}/projects/`, json('POST', { name, description }))
   },
 
-  async getProject(projectId: string): Promise<ProjectResponse> {
-    const res = await fetch(`${API_BASE}/projects/${projectId}`)
-    return res.json()
+  async updateProject(projectId: string, update: { name?: string; description?: string }): Promise<ProjectResponse> {
+    return request(`${API_BASE}/projects/${projectId}`, json('PATCH', update))
+  },
+
+  /** 빈 프로젝트만 지울 수 있다 */
+  async deleteProject(projectId: string): Promise<void> {
+    await request(`${API_BASE}/projects/${projectId}`, { method: 'DELETE' })
+  },
+
+  /** 녹음을 다른 프로젝트로 옮긴다 */
+  async moveFile(projectId: string, fileId: string): Promise<ProjectMoveResponse> {
+    return request(`${API_BASE}/projects/${projectId}/files/${fileId}`, { method: 'PUT' })
   },
 }

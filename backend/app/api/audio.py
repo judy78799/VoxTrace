@@ -18,6 +18,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.base import get_db
+from app.db.projects import get_or_create_default_project
 from app.db.models import AudioFile, Project, Transcript
 from app.schemas.audio import (
     AudioUploadResponse,
@@ -38,30 +39,6 @@ from app.utils.speakers import assign_speakers, relabel_by_first_turn
 from app.core.config import settings
 
 router = APIRouter()
-
-
-async def get_or_create_default_project(db: AsyncSession) -> str:
-    """기본 프로젝트 가져오기 또는 생성"""
-    # Check if default project exists
-    result = await db.execute(
-        select(Project).where(Project.name == "Default Project")
-    )
-    project = result.scalar_one_or_none()
-
-    if not project:
-        # Create default project
-        project = Project(
-            id=str(uuid.uuid4()),
-            name="Default Project",
-            description="자동 생성된 기본 프로젝트",
-            created_at=datetime.now(),
-            updated_at=datetime.now(),
-        )
-        db.add(project)
-        await db.commit()
-        await db.refresh(project)
-
-    return project.id
 
 
 @router.post("/upload", response_model=AudioUploadResponse)

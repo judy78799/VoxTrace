@@ -13,6 +13,7 @@ from app.db.base import engine, Base
 from app.db.models import (
     Project,
     AudioFile,
+    ProjectMove,
     ProcessedAudio,
     Transcript,
     TranscriptSegment,
