@@ -195,3 +195,16 @@ export function sortedIndices(
     return (meanWordConfidence(x) ?? 1) - (meanWordConfidence(y) ?? 1) || a - b
   })
 }
+
+const ENGINE_NAMES: Record<string, string> = { deepfilternet: 'DeepFilterNet', noisereduce: 'noisereduce' }
+
+/** 잡음 제거에 실제로 쓴 엔진 (실패·예전 전사는 그렇다고 말한다) */
+export function enhancementText(result: TranscriptionResult): string {
+  const e = result.enhancement
+  if (!e) return result.enhanced_audio_available ? '적용' : result.enhancement_requested ? '적용 (파일 없음)' : '사용 안 함'
+  if (!e.requested) return '사용 안 함'
+  if (!e.recorded) return '적용 · 엔진 기록 없음 (예전 전사)'
+  if (e.error) return `실패 → 원본으로 전사 (${ENGINE_NAMES[e.method ?? ''] ?? e.method})`
+  const name = e.model && e.model !== e.method ? e.model : ENGINE_NAMES[e.method ?? ''] ?? e.method
+  return `${name}${e.version ? ` ${e.version}` : ''}${e.processing_time != null ? ` · ${e.processing_time.toFixed(0)}초` : ''}`
+}

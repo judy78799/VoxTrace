@@ -110,6 +110,21 @@ export interface TranscriptionResult {
   enhanced_audio_available?: boolean
   audio_available?: boolean
   diarization?: DiarizationInfo | null
+  enhancement?: EnhancementInfo | null
+}
+
+export type EnhancementMethod = 'deepfilternet' | 'noisereduce'
+
+/** 잡음 제거에 실제로 쓴 엔진 (backend EnhancementInfo, 2026-12-19부터 기록) */
+export interface EnhancementInfo {
+  requested: boolean
+  recorded: boolean  // false + requested = 엔진을 기록하기 전 전사
+  method: EnhancementMethod | null
+  model: string | null
+  version: string | null
+  params: Record<string, unknown>
+  processing_time: number | null
+  error: string | null  // 실패해서 원본으로 전사함
 }
 
 /** 저장된 전사 목록의 한 줄 */
@@ -140,6 +155,7 @@ export interface RunSettings {
   vad_threshold: number | null
   hallucination_silence_threshold: number | null
   enable_enhancement: boolean
+  enhancement_method: EnhancementMethod | null  // 켰는데 null = 엔진 기록 전 전사
   initial_prompt: string | null
   enable_diarization: boolean
   num_speakers: number | null

@@ -17,7 +17,11 @@ export function settingsDiff(base: RunSettings, run: RunSettings): string[] | nu
   const bs = base.hallucination_silence_threshold ?? DEFAULT_SILENCE
   const rs = run.hallucination_silence_threshold ?? DEFAULT_SILENCE
   if (bs !== rs) out.push(`환각 침묵 ${bs}→${rs}초`)
-  if (base.enable_enhancement !== run.enable_enhancement) out.push(`잡음 제거 ${onOff(run.enable_enhancement)}`)
+  if (base.enable_enhancement !== run.enable_enhancement) {
+    out.push(`잡음 제거 ${run.enable_enhancement ? run.enhancement_method ?? '켬 (엔진 기록 없음)' : '끔'}`)
+  } else if (run.enable_enhancement && base.enhancement_method !== run.enhancement_method) {
+    out.push(`잡음 제거 엔진 ${base.enhancement_method ?? '기록 없음'}→${run.enhancement_method ?? '기록 없음'}`)
+  }
   const bp = (base.initial_prompt ?? '').trim()
   const rp = (run.initial_prompt ?? '').trim()
   if (bp !== rp) out.push(!bp ? '용어 목록 추가' : !rp ? '용어 목록 뺌' : '용어 목록 바꿈')

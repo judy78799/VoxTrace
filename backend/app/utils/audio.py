@@ -112,6 +112,19 @@ def validate_audio_file(file_path: str, max_duration: Optional[float] = None) ->
     return True
 
 
+def load_audio_mono(file_path: str, sample_rate: int) -> "np.ndarray":
+    """ffmpeg로 오디오를 원하는 샘플레이트의 모노 float32 배열로 디코딩 (원본은 읽기만 함)"""
+    import numpy as np
+
+    result = subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-i", file_path,
+         "-f", "f32le", "-ac", "1", "-ar", str(sample_rate), "-"],
+        capture_output=True,
+        check=True,
+    )
+    return np.frombuffer(result.stdout, dtype=np.float32).copy()
+
+
 def load_audio_16k_mono(file_path: str) -> "np.ndarray":
     """
     ffmpeg로 오디오를 16kHz 모노 float32 배열(-1.0 ~ 1.0)로 디코딩

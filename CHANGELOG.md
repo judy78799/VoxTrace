@@ -26,6 +26,25 @@ VoxTrace 프로젝트의 모든 중요한 변경사항은 이 문서에 기록�
   - 정답을 전사 구간에 정렬해 구간별 CER과 비교: Spearman 상관, 5분위별 CER, 순위 회귀 R²
   - 녹음 2개(319구간) 결과: 모든 지표 |ρ| ≤ 0.28, SQUIM 3종 + SNR R² 8.1%로 SNR 단독(6.5%) 대비 이득 작음
   - 선형보다 문턱 관계: 하위 60% 구간 CER 약 25%, 상위 40% 약 14%
+- **잡음 제거 엔진 기록**
+  - 전사마다 `decode_options.enhancement`에 엔진·버전·파라미터·처리 시간·결과 파일, 실패하면 오류를 남김
+  - `processed_audio` 테이블에 잡음 제거 파일 한 줄씩 기록 (지금까지 한 번도 쓰이지 않던 테이블)
+  - 결과 파일은 원본 옆이 아니라 `data/processed/<file_id>_enhanced_<df|nr>.wav`
+  - 응답에 `enhancement` (EnhancementInfo), 실행 설정에 `enhancement_method`, 재생 API에 `transcript_id`
+    (그 전사가 실제로 쓴 파일을 재생)
+  - 업로드·다시 전사 창에서 엔진 선택 (기본 DeepFilterNet), 실행 비교에 엔진 차이 표시
+  - 전사 설정 칸: 엔진·버전 / "실패 → 원본으로 전사" / "엔진 기록 없음 (예전 전사)"
+  - 테스트: `backend/tests/test_enhancement.py`
+
+#### Fixed
+- **DeepFilterNet이 한 번도 돌지 않던 문제**: deepfilternet 0.5.6이 torchaudio 2.9+에 없는 `torchaudio.backend`를
+  가져오다 실패해, 잡음 제거를 켜면 아무 표시 없이 noisereduce로 대신 돌았음
+  - `app/models/_deepfilternet_compat.py`: 타입 표기에만 쓰이는 모듈을 빈 모듈로 채워 import 통과
+  - 실패해도 다른 엔진으로 몰래 바꾸지 않고 원본으로 전사한 뒤 실패를 기록
+  - 48kHz 모노로 바로 디코딩해 넣음 (예전 코드는 numpy 배열을 tensor용 resample에 넘기고 모노를 스테레오로 복제)
+  - 30초씩 (앞뒤 2초 여유) 나눠 처리: 7분 녹음 최대 메모리 4.6GB → 1.9GB, 17초 → 13초.
+    통째로 처리한 결과와의 차이는 SNR 25dB 수준
+  - 7분 녹음 1회 실행: CER 32.5% (원본) → 35.8% (DeepFilterNet). 한 번 돌린 결과라 결론은 아님
 
 ### 2026-12-14
 

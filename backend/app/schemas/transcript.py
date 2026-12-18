@@ -129,6 +129,7 @@ class RunSettings(BaseModel):
     vad_threshold: Optional[float] = None
     hallucination_silence_threshold: Optional[float] = None
     enable_enhancement: bool
+    enhancement_method: Optional[str] = None  # deepfilternet | noisereduce (켰는데 None이면 엔진 기록 전 전사)
     initial_prompt: Optional[str] = None  # 이 컴퓨터의 DB에만 있음
     enable_diarization: bool = False
     num_speakers: Optional[int] = None

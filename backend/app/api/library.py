@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.audio import build_response_segments, diarization_info, find_enhanced_audio
+from app.api.audio import build_response_segments, diarization_info, enhanced_audio_for, enhancement_info
 from app.db.base import get_db
 from app.db.projects import current_project_ids
 from app.db.models import (
@@ -180,9 +180,10 @@ async def get_transcript_result(transcript_id: str, db: AsyncSession = Depends(g
         # 프롬프트와 디코딩 설정은 2026-12-14부터 저장했다. 그 전 전사는 썼는지 알 수 없다
         initial_prompt_used=bool(transcript.initial_prompt) if options is not None else None,
         enhancement_requested=transcript.enhancement_enabled,
-        enhanced_audio_available=bool(transcript.enhancement_enabled and find_enhanced_audio(audio.original_path)),
+        enhanced_audio_available=enhanced_audio_for(transcript, audio) is not None,
         audio_available=Path(audio.original_path).is_file(),
         diarization=diarization_info(transcript),
+        enhancement=enhancement_info(transcript),
     )
 
 
@@ -197,6 +198,7 @@ def run_settings(t: Transcript) -> RunSettings:
         vad_threshold=vad.get("threshold") if vad else None,
         hallucination_silence_threshold=options.get("hallucination_silence_threshold"),
         enable_enhancement=bool(t.enhancement_enabled),
+        enhancement_method=((options.get("enhancement") or {}).get("method") if t.enhancement_enabled else None),
         initial_prompt=t.initial_prompt,
         enable_diarization=bool(options.get("diarization")),
         num_speakers=t.num_speakers,

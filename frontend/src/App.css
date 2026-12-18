@@ -656,6 +656,11 @@ kbd {
   border: 1px solid var(--border-strong); background: var(--panel-2); color: var(--text); font-family: var(--mono);
 }
 .field-inline input:disabled { opacity: 0.4; }
+.enhancement-method { padding-left: 46px; }
+.enhancement-method select {
+  height: 32px; padding: 0 8px; max-width: 340px; border-radius: var(--radius-sm);
+  background: var(--raised); border: 1px solid var(--border-strong); color: var(--text); font-size: 13px;
+}
 .dialog-diff { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--raised); font-size: 13px; }
 .dialog-diff.warn { background: rgba(251, 146, 60, 0.12); color: #fed7aa; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }

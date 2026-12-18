@@ -5,7 +5,7 @@ Pydantic models for audio upload, processing, and results
 """
 
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -30,6 +30,7 @@ class TranscriptionRequest(BaseModel):
     enable_vad: bool = True  # VAD 음성 조각별 독립 전사 (끄면 파일 전체를 한 번에 전사)
     enable_diarization: bool = True
     enable_enhancement: bool = False
+    enhancement_method: Literal["deepfilternet", "noisereduce"] = "deepfilternet"
     enable_auto_filter: bool = False  # 의심 세그먼트 자동 필터링
     language: str = "ko"
     initial_prompt: Optional[str] = Field(
@@ -141,6 +142,19 @@ class SignalAnalysis(BaseModel):
     quality_issues: list[str] = Field(default_factory=list, description="감지된 품질 문제")
 
 
+class EnhancementInfo(BaseModel):
+    """잡음 제거 기록. recorded=False면 엔진을 기록하기 전(2026-12-19 이전) 전사"""
+
+    requested: bool
+    recorded: bool
+    method: Optional[str] = None  # deepfilternet | noisereduce
+    model: Optional[str] = None
+    version: Optional[str] = None
+    params: dict = Field(default_factory=dict)
+    processing_time: Optional[float] = None
+    error: Optional[str] = None  # 실패해서 원본으로 전사함
+
+
 class DiarizationInfo(BaseModel):
     """화자 분리 상태와 사용자가 준 화자 정보"""
 
@@ -175,3 +189,4 @@ class TranscriptionResult(BaseModel):
     enhanced_audio_available: bool = Field(False, description="잡음 제거 오디오를 재생할 수 있는지")
     audio_available: bool = Field(True, description="원본 오디오 파일이 남아 있는지")
     diarization: Optional[DiarizationInfo] = None
+    enhancement: Optional[EnhancementInfo] = None

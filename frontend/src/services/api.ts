@@ -94,8 +94,10 @@ export const api = {
   },
 
   /** 재생용 오디오 URL (Range 요청 지원, AIFF 등은 서버가 WAV로 변환) */
-  audioUrl(fileId: string, variant: 'original' | 'enhanced' = 'original'): string {
-    return `${API_BASE}/audio/file/${fileId}/audio?variant=${variant}`
+  audioUrl(fileId: string, variant: 'original' | 'enhanced' = 'original', transcriptId?: string): string {
+    // 잡음 제거본은 전사마다 엔진이 다를 수 있어 그 전사가 실제로 쓴 파일을 받는다
+    const t = variant === 'enhanced' && transcriptId ? `&transcript_id=${transcriptId}` : ''
+    return `${API_BASE}/audio/file/${fileId}/audio?variant=${variant}${t}`
   },
 
   /** 사용자 검증 텍스트 저장. AI 원문(original_text)은 서버에서 보존된다 */

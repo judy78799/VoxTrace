@@ -4,10 +4,13 @@
 
 import { useRef, useState } from 'react'
 import { formatFileSize } from '../utils/format'
+import type { EnhancementMethod } from '../types'
 import { ParticipantsInput } from './ParticipantsInput'
 
 export interface TranscribeOptions {
   enableEnhancement: boolean
+  /** 기본 DeepFilterNet. 실패하면 다른 엔진으로 바꾸지 않고 원본으로 전사한다 */
+  enhancementMethod?: EnhancementMethod
   enableVad: boolean
   enableAutoFilter: boolean
   initialPrompt: string
@@ -43,6 +46,7 @@ export function UploadPanel({ busy, error, onStart }: UploadPanelProps) {
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [options, setOptions] = useState<TranscribeOptions>({
     enableEnhancement: false,
+    enhancementMethod: 'deepfilternet',
     enableVad: true,
     enableAutoFilter: false,
     initialPrompt: '',
@@ -165,6 +169,9 @@ export function UploadPanel({ busy, error, onStart }: UploadPanelProps) {
             title="배경 잡음 제거"
             hint="별도 파일로 만들어 인식에 쓰고, 결과 화면에서 원본과 바꿔 들어 볼 수 있습니다. 원본은 바뀌지 않습니다."
           />
+          {options.enableEnhancement && (
+            <EnhancementMethodSelect value={options.enhancementMethod ?? 'deepfilternet'} onChange={(v) => set('enhancementMethod', v)} />
+          )}
           <Toggle
             checked={options.enableAutoFilter}
             onChange={(v) => set('enableAutoFilter', v)}
@@ -193,6 +200,24 @@ export function UploadPanel({ busy, error, onStart }: UploadPanelProps) {
         {busy ? '업로드 중…' : '전사 시작'}
       </button>
     </div>
+  )
+}
+
+export const ENHANCEMENT_LABELS: Record<EnhancementMethod, string> = {
+  deepfilternet: 'DeepFilterNet',
+  noisereduce: 'noisereduce',
+}
+
+export function EnhancementMethodSelect({ value, onChange }: { value: EnhancementMethod; onChange: (v: EnhancementMethod) => void }) {
+  return (
+    <label className="field field-inline enhancement-method">
+      <span className="field-label">잡음 제거 엔진</span>
+      <select value={value} onChange={(e) => onChange(e.target.value as EnhancementMethod)}>
+        <option value="deepfilternet">DeepFilterNet3 (신경망, 7분에 약 15초)</option>
+        <option value="noisereduce">noisereduce (스펙트럼 차감, 빠름)</option>
+      </select>
+      <span className="field-hint">어느 쪽이 인식에 도움이 되는지는 아직 측정하지 않았습니다. 실패하면 다른 엔진으로 바꾸지 않고 원본으로 전사합니다.</span>
+    </label>
   )
 }
 

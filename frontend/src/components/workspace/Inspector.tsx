@@ -65,9 +65,11 @@ export function Inspector({ result, edits, reviewed, selected, onJump }: Inspect
           />
           <Metric
             label="잡음 제거"
-            value={summary.enhancementApplied ? '적용' : '사용 안 함'}
-            tone="muted"
-            hint={summary.enhancementApplied && !result.enhanced_audio_available
+            value={summary.enhancementApplied ? (result.enhancement?.error ? '실패' : '적용') : '사용 안 함'}
+            tone={result.enhancement?.error ? 'warn' : 'muted'}
+            hint={result.enhancement?.error
+              ? `잡음 제거가 실패해 원본으로 전사했습니다: ${result.enhancement.error}`
+              : summary.enhancementApplied && !result.enhanced_audio_available
               ? '잡음 제거를 켜고 전사했지만 비교해 들을 파일이 없습니다'
               : summary.enhancementApplied
               ? '상단 스위치로 원본과 바꿔 들어 볼 수 있습니다. 개선량(dB)은 아직 측정하지 않습니다'

@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.base import get_db
 from app.db.projects import get_or_create_default_project
-from app.db.models import AudioFile, Project, Transcript
+from app.db.models import AudioFile, ProcessedAudio, Project, Transcript
 from app.schemas.audio import (
     AudioUploadResponse,
     TranscriptionRequest,
@@ -30,6 +30,7 @@ from app.schemas.audio import (
     VADAnalysis,
     AudioQualityMetrics,
     DiarizationInfo,
+    EnhancementInfo,
     SignalAnalysis,
     FrequencyAnalysis,
 )
@@ -143,7 +144,7 @@ from app.models.asr import ASRModel
 from app.models.vad import VADModel
 from app.models.diarization import DiarizationModel
 from app.models.audio_analysis import AudioAnalysisModel
-from app.models.enhancement import EnhancementModel
+from app.models.enhancement import SUFFIX as ENHANCEMENT_SUFFIX, EnhancementModel
 
 asr_model = ASRModel()  # 기본: large-v3-turbo
 vad_model = VADModel()
@@ -258,19 +259,11 @@ async def transcribe_audio(
     audio_path_for_processing = audio_file.original_path
     enhancement_result = None
 
+    enhancement_record = None
     if request.enable_enhancement:
-        try:
-            print(f"🎵 Applying Speech Enhancement (noisereduce)...")
-            enhancement_result = await enhancement_model.enhance_audio(
-                audio_path=audio_file.original_path,
-                output_path=None,  # 자동 생성 (_enhanced suffix)
-            )
-            # Enhancement 처리된 파일 사용
+        enhancement_result, enhancement_record = await run_enhancement(db, audio_file, request.enhancement_method)
+        if enhancement_result:
             audio_path_for_processing = enhancement_result.enhanced_path
-            print(f"✅ Enhancement complete: {enhancement_result.processing_time:.2f}s processing time")
-        except Exception as e:
-            print(f"⚠️  Enhancement failed, using original audio: {e}")
-            # Enhancement 실패 시 원본 사용
 
     # 4. VAD 음성 조각 감지 (옵션) - 오디오를 자르거나 저장하지 않고 조각 타임스탬프만 만든다
     audio_path_for_asr = audio_path_for_processing
@@ -324,7 +317,7 @@ async def transcribe_audio(
         language=request.language,
         diarization_enabled=request.enable_diarization,
         initial_prompt=(request.initial_prompt or "").strip() or None,
-        decode_options=build_decode_options(asr_result, vad_result) | {"diarization": diarization_params},
+        decode_options=build_decode_options(asr_result, vad_result) | {"diarization": diarization_params, "enhancement": enhancement_record},
         participants=participants or None,
         num_speakers=request.num_speakers,
         enhancement_enabled=request.enable_enhancement,
@@ -420,6 +413,7 @@ async def transcribe_audio(
         enhancement_requested=request.enable_enhancement,
         enhanced_audio_available=enhancement_result is not None,
         diarization=diarization_info(transcript),
+        enhancement=enhancement_info(transcript),
     )
 
 
@@ -464,10 +458,71 @@ def build_response_segments(processed_segments: list[dict]) -> list[Transcriptio
     ]
 
 
-def find_enhanced_audio(original_path: str) -> Optional[Path]:
-    """잡음 제거 결과 파일 (EnhancementModel이 원본 옆에 <stem>_enhanced_<방식>.wav로 저장)"""
+ENHANCEMENT_LABELS = {"deepfilternet": "DeepFilterNet", "noisereduce": "noisereduce"}
+
+
+def processed_dir() -> Path:
+    return Path(settings.PROCESSED_DIR)
+
+
+async def run_enhancement(db: AsyncSession, audio_file: AudioFile, method: str):
+    """
+    잡음 제거 파일을 data/processed/<file_id>_enhanced_<df|nr>.wav로 만들고 processed_audio에 기록한다.
+    실패하면 (None, {"method", "error"}): 다른 엔진으로 바꾸지 않고 원본으로 전사하도록 호출한 쪽에 맡긴다.
+    Returns: (EnhancementResult | None, decode_options["enhancement"]에 넣을 기록)
+    """
+    output = processed_dir() / f"{audio_file.id}_enhanced_{ENHANCEMENT_SUFFIX[method]}.wav"
+    try:
+        result = await enhancement_model.enhance_audio(audio_file.original_path, str(output), method)
+    except Exception as e:
+        print(f"⚠️  Enhancement ({method}) failed, transcribing original audio: {e}")
+        return None, {"method": method, "error": f"{type(e).__name__}: {e}"[:500]}
+    row = ProcessedAudio(
+        id=str(uuid.uuid4()), original_file_id=audio_file.id, process_type="noise_reduction",
+        model_name=result.model_name, model_version=result.model_version or "unknown",
+        parameters=result.params | {"method": method, "sample_rate": result.sample_rate,
+                                    "processing_time": round(result.processing_time, 2)},
+        processed_path=str(output), created_at=datetime.now(),
+    )
+    db.add(row)
+    return result, result.record() | {"processed_audio_id": row.id}
+
+
+def enhancement_info(t: Transcript) -> EnhancementInfo:
+    record = (t.decode_options or {}).get("enhancement")
+    if not t.enhancement_enabled:
+        return EnhancementInfo(requested=False, recorded=t.decode_options is not None)
+    if not record:
+        return EnhancementInfo(requested=True, recorded=False)
+    return EnhancementInfo(
+        requested=True, recorded=True, method=record.get("method"), model=record.get("model"),
+        version=record.get("version"), params=record.get("params") or {},
+        processing_time=record.get("processing_time"), error=record.get("error"),
+    )
+
+
+def enhanced_audio_for(t: Optional[Transcript], audio_file: AudioFile) -> Optional[Path]:
+    """
+    이 전사가 쓴 잡음 제거 파일. 기록이 있으면 정확히 그 파일, 엔진을 기록하기 전 전사면 예전 방식으로 찾는다.
+    전사를 모르면 (transcript 없이 요청) 가장 최근 파일
+    """
+    if t is not None:
+        record = (t.decode_options or {}).get("enhancement")
+        if record:
+            path = processed_dir() / record["file"] if record.get("file") else None
+            return path if path and path.is_file() else None
+        if not t.enhancement_enabled:
+            return None
+    return find_enhanced_audio(audio_file.original_path, audio_file.id)
+
+
+def find_enhanced_audio(original_path: str, file_id: Optional[str] = None) -> Optional[Path]:
+    """잡음 제거 결과 파일 중 가장 최근 것 (예전: 원본 옆 <stem>_enhanced_*.wav, 지금: data/processed/<id>_enhanced_*.wav)"""
     original = Path(original_path)
-    candidates = sorted(original.parent.glob(f"{original.stem}_enhanced_*.wav"),
+    found = list(original.parent.glob(f"{original.stem}_enhanced_*.wav"))
+    if file_id:
+        found += list(processed_dir().glob(f"{file_id}_enhanced_*.wav"))
+    candidates = sorted(found,
                         key=lambda p: p.stat().st_mtime, reverse=True)
     return candidates[0] if candidates else None
 
@@ -532,6 +587,7 @@ async def transcribe_audio_stream(
     initial_prompt: Optional[str] = Query(None, max_length=1000),
     vad_threshold: Optional[float] = Query(None, ge=0.05, le=0.95),
     hallucination_silence_threshold: Optional[float] = Query(None, ge=0.5, le=10.0),
+    enhancement_method: str = Query("deepfilternet", pattern="^(deepfilternet|noisereduce)$"),
     num_speakers: Optional[int] = Query(None, ge=1, le=10),
     participants: Annotated[list[str], Query(max_length=10)] = [],
     db: AsyncSession = Depends(get_db),
@@ -609,30 +665,17 @@ async def transcribe_audio_stream(
             audio_path_for_processing = audio_file.original_path
             enhancement_result = None
 
+            enhancement_record = None
             if enable_enhancement:
-                yield f"data: {json.dumps({'step': 'enhancing', 'substep': 'start', 'message': '🎵 배경음 제거 중 (DeepFilterNet)...', 'progress': 25})}\n\n"
-                await asyncio.sleep(0.05)
-                try:
-                    yield f"data: {json.dumps({'step': 'enhancing', 'substep': 'model_loading', 'substep_message': 'DeepFilterNet 모델 로딩 중...', 'progress': 26})}\n\n"
-                    await asyncio.sleep(0.1)
-
-                    yield f"data: {json.dumps({'step': 'enhancing', 'substep': 'resampling', 'substep_message': '오디오 리샘플링 (48kHz)...', 'progress': 28})}\n\n"
-                    await asyncio.sleep(0.05)
-
-                    yield f"data: {json.dumps({'step': 'enhancing', 'substep': 'processing', 'substep_message': '노이즈 프로파일 분석 및 필터링 중...', 'progress': 30})}\n\n"
-
-                    enhancement_result = await enhancement_model.enhance_audio(
-                        audio_path=audio_file.original_path,
-                        output_path=None,
-                    )
+                label = ENHANCEMENT_LABELS[enhancement_method]
+                yield f"data: {json.dumps({'step': 'enhancing', 'substep': 'start', 'message': f'🎵 배경음 제거 중 ({label})...', 'progress': 25})}\n\n"
+                enhancement_result, enhancement_record = await run_enhancement(db, audio_file, enhancement_method)
+                if enhancement_result:
                     audio_path_for_processing = enhancement_result.enhanced_path
-
-                    yield f"data: {json.dumps({'step': 'enhancing', 'substep': 'saving', 'substep_message': '개선된 오디오 저장 중...', 'progress': 33})}\n\n"
-                    await asyncio.sleep(0.05)
-
-                    yield f"data: {json.dumps({'step': 'enhancing', 'substep': 'complete', 'message': f'✅ 배경음 제거 완료 ({enhancement_result.method})', 'progress': 35})}\n\n"
-                except Exception as e:
-                    yield f"data: {json.dumps({'step': 'enhancing', 'substep': 'error', 'message': '⚠️ 배경음 제거 실패, 원본 사용', 'progress': 35})}\n\n"
+                    done = f"✅ 배경음 제거 완료 ({label}, {enhancement_result.processing_time:.0f}초)"
+                else:
+                    done = f"⚠️ 배경음 제거 실패 ({label}), 원본으로 전사합니다: {enhancement_record['error']}"
+                yield f"data: {json.dumps({'step': 'enhancing', 'substep': 'complete', 'message': done, 'progress': 35})}\n\n"
             else:
                 yield f"data: {json.dumps({'step': 'enhancing', 'substep': 'skipped', 'message': '⏭️ 배경음 제거 생략', 'progress': 35})}\n\n"
 
@@ -734,7 +777,7 @@ async def transcribe_audio_stream(
                 language=language,
                 diarization_enabled=enable_diarization,
                 initial_prompt=(initial_prompt or "").strip() or None,
-                decode_options=build_decode_options(asr_result, vad_result) | {"diarization": diarization_params},
+                decode_options=build_decode_options(asr_result, vad_result) | {"diarization": diarization_params, "enhancement": enhancement_record},
                 participants=names or None,
                 num_speakers=num_speakers,
                 enhancement_enabled=enable_enhancement,
@@ -832,6 +875,7 @@ async def transcribe_audio_stream(
                 enhancement_requested=enable_enhancement,
                 enhanced_audio_available=enhancement_result is not None,
                 diarization=diarization_info(transcript),
+                enhancement=enhancement_info(transcript),
             )
 
             # 9. 완료
@@ -913,10 +957,12 @@ def playback_copy(source: Path, name: str) -> Path:
 async def get_audio_stream(
     file_id: str,
     variant: str = Query("original", pattern="^(original|enhanced)$"),
+    transcript_id: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
 ):
     """
-    재생용 오디오 (읽기 전용). variant=enhanced면 잡음 제거 결과 파일.
+    재생용 오디오 (읽기 전용). variant=enhanced면 잡음 제거 결과 파일
+    (transcript_id를 주면 그 전사가 실제로 쓴 파일).
 
     브라우저 Range 요청을 지원하므로 플레이어에서 바로 탐색할 수 있다.
     """
@@ -925,12 +971,15 @@ async def get_audio_stream(
     if not audio_file:
         raise HTTPException(status_code=404, detail=f"Audio file not found: {file_id}")
 
-    path = Path(audio_file.original_path) if variant == "original" else find_enhanced_audio(audio_file.original_path)
+    transcript = await db.get(Transcript, transcript_id) if transcript_id else None
+    if transcript_id and (not transcript or transcript.audio_file_id != file_id):
+        raise HTTPException(status_code=404, detail=f"Transcript not found for this file: {transcript_id}")
+    path = Path(audio_file.original_path) if variant == "original" else enhanced_audio_for(transcript, audio_file)
     if path is None or not path.exists():
         raise HTTPException(status_code=404, detail=f"{variant} audio not available for: {file_id}")
 
     if path.suffix.lower() not in BROWSER_PLAYABLE:
-        path = await asyncio.to_thread(playback_copy, path, f"{file_id}_{variant}")
+        path = await asyncio.to_thread(playback_copy, path, f"{file_id}_{variant}_{path.stem}")
 
     return FileResponse(path, media_type=MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream"))
 

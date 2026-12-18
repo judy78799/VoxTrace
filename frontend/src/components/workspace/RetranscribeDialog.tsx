@@ -5,9 +5,9 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../services/api'
-import type { RunSettings } from '../../types'
+import type { EnhancementMethod, RunSettings } from '../../types'
 import { ParticipantsInput } from '../ParticipantsInput'
-import { Toggle, type TranscribeOptions } from '../UploadPanel'
+import { ENHANCEMENT_LABELS, EnhancementMethodSelect, Toggle, type TranscribeOptions } from '../UploadPanel'
 
 /** 서버 기본값 (backend: vad.detect_speech_chunks, asr.DECODE_OPTIONS) */
 export const DEFAULT_VAD_THRESHOLD = 0.2
@@ -18,6 +18,7 @@ interface Form {
   vadThreshold: string
   silenceThreshold: string
   enableEnhancement: boolean
+  enhancementMethod: EnhancementMethod
   initialPrompt: string
   enableDiarization: boolean
   numSpeakers: number | null
@@ -29,6 +30,7 @@ const fromSettings = (s: RunSettings): Form => ({
   vadThreshold: String(s.vad_threshold ?? DEFAULT_VAD_THRESHOLD),
   silenceThreshold: String(s.hallucination_silence_threshold ?? DEFAULT_SILENCE_THRESHOLD),
   enableEnhancement: s.enable_enhancement,
+  enhancementMethod: s.enhancement_method ?? 'deepfilternet',
   initialPrompt: s.initial_prompt ?? '',
   enableDiarization: s.enable_diarization,
   numSpeakers: s.num_speakers,
@@ -43,7 +45,11 @@ function changes(base: Form, f: Form): string[] {
   if (base.enableVad !== f.enableVad) out.push(`구간 나눠 전사 ${onOff(base.enableVad)} → ${onOff(f.enableVad)}`)
   if (f.enableVad && Number(base.vadThreshold) !== Number(f.vadThreshold)) out.push(`VAD 기준 ${base.vadThreshold} → ${f.vadThreshold}`)
   if (Number(base.silenceThreshold) !== Number(f.silenceThreshold)) out.push(`환각 침묵 기준 ${base.silenceThreshold}초 → ${f.silenceThreshold}초`)
-  if (base.enableEnhancement !== f.enableEnhancement) out.push(`잡음 제거 ${onOff(base.enableEnhancement)} → ${onOff(f.enableEnhancement)}`)
+  const enh = (x: Form) => (x.enableEnhancement ? ENHANCEMENT_LABELS[x.enhancementMethod] : '끔')
+  if (base.enableEnhancement !== f.enableEnhancement) out.push(`잡음 제거 ${enh(base)} → ${enh(f)}`)
+  else if (f.enableEnhancement && base.enhancementMethod !== f.enhancementMethod) {
+    out.push(`잡음 제거 엔진 ${enh(base)} → ${enh(f)}`)
+  }
   if (base.initialPrompt.trim() !== f.initialPrompt.trim()) {
     out.push(!base.initialPrompt.trim() ? '용어 목록 추가' : !f.initialPrompt.trim() ? '용어 목록 뺌' : '용어 목록 바꿈')
   }
@@ -86,6 +92,7 @@ export function RetranscribeDialog({ transcriptId, onStart, onClose }: Props) {
     onStart({
       enableVad: form.enableVad,
       enableEnhancement: form.enableEnhancement,
+      enhancementMethod: form.enhancementMethod,
       enableAutoFilter: false,
       initialPrompt: form.initialPrompt,
       enableDiarization: form.enableDiarization,
@@ -137,6 +144,12 @@ export function RetranscribeDialog({ transcriptId, onStart, onClose }: Props) {
               title="배경 잡음 제거"
               hint="별도 파일로 만들어 인식에 씁니다. 원본은 바뀌지 않습니다."
             />
+            {form.enableEnhancement && (
+              <EnhancementMethodSelect value={form.enhancementMethod} onChange={(v) => set('enhancementMethod', v)} />
+            )}
+            {form.enableEnhancement && settings?.enable_enhancement && !settings.enhancement_method && (
+              <p className="field-hint enhancement-method">지금 전사는 엔진 기록이 없는 예전 전사입니다 (당시엔 대부분 noisereduce로 대신 돌았습니다).</p>
+            )}
             <Toggle
               checked={form.enableDiarization}
               onChange={(v) => set('enableDiarization', v)}

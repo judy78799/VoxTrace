@@ -110,7 +110,7 @@ async def test_runs_compare_against_the_same_reference(tmp_path):
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://x") as c:
         st = (await c.get("/t/base/settings")).json()
         assert st == {"known": True, "enable_vad": True, "vad_threshold": 0.2, "hallucination_silence_threshold": 2.0,
-                      "enable_enhancement": False, "initial_prompt": "회의",
+                      "enable_enhancement": False, "enhancement_method": None, "initial_prompt": "회의",
                       "enable_diarization": False, "num_speakers": None, "participants": []}
         st = (await c.get("/t/old/settings")).json()
         assert st["known"] is False and st["enable_vad"] is None

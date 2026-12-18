@@ -10,7 +10,7 @@ import type { ReviewState, UtteranceInput } from '../../types/review'
 import { downloadExport, type ExportFormat } from '../../utils/export'
 import { formatTime } from '../../utils/format'
 import { usePlayed, type PlayItem } from '../../utils/usePlayed'
-import { isEdited, reviewRegions, savedEdits, sortedIndices, type Edits, type SortMode } from '../../utils/quality'
+import { enhancementText, isEdited, reviewRegions, savedEdits, sortedIndices, type Edits, type SortMode } from '../../utils/quality'
 import { StatusDot } from '../StatusDot'
 import { AnalysisView } from './AnalysisView'
 import { Inspector } from './Inspector'
@@ -57,6 +57,7 @@ export function Workspace({ result, onHome, onRetranscribe }: WorkspaceProps) {
     [result.segments, speakerEdits],
   )
   const diarization = result.diarization ?? null
+  const enhancement = result.enhancement ?? null
   const labels = useMemo(() => speakerLabels(segments, diarization), [segments, diarization])
   const audioAvailable = result.audio_available !== false
   const transcriptId = result.transcript_id
@@ -379,7 +380,7 @@ export function Workspace({ result, onHome, onRetranscribe }: WorkspaceProps) {
             <dt>처리 시간</dt><dd>{result.processing_time.toFixed(1)}초{result.rtf ? ` (실시간의 ${result.rtf.toFixed(2)}배)` : ''}</dd>
             <dt>구간 분할</dt><dd>{!vad ? '기록 없음' : vad.enabled ? `발화 조각 ${vad.speech_segments_count ?? '–'}개` : '파일 전체'}</dd>
             <dt>용어 목록</dt><dd>{result.initial_prompt_used === null ? '기록 없음' : result.initial_prompt_used ? '사용' : '사용 안 함'}</dd>
-            <dt>잡음 제거</dt><dd>{result.enhanced_audio_available ? '적용' : result.enhancement_requested ? '적용 (파일 없음)' : '사용 안 함'}</dd>
+            <dt>잡음 제거</dt><dd title={enhancement?.error ?? undefined}>{enhancementText(result)}</dd>
             <dt>화자 분리</dt><dd>{!diarization?.enabled ? (diarization?.error ? '실패' : '사용 안 함') : `${diarization.found_speakers}명${diarization.processing_time ? ` · ${diarization.processing_time.toFixed(0)}초` : ''}`}</dd>
           </dl>
         </section>
@@ -452,7 +453,7 @@ export function Workspace({ result, onHome, onRetranscribe }: WorkspaceProps) {
       <PlayerBar
         audioRef={audioRef}
         resumeRef={resumeRef}
-        src={api.audioUrl(result.file_id, variant)}
+        src={api.audioUrl(result.file_id, variant, result.transcript_id)}
         variant={variant}
         duration={duration}
         currentTime={currentTime}
