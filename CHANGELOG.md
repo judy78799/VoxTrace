@@ -36,6 +36,13 @@ VoxTrace 프로젝트의 모든 중요한 변경사항은 이 문서에 기록�
   - 전사 설정 칸: 엔진·버전 / "실패 → 원본으로 전사" / "엔진 기록 없음 (예전 전사)"
   - 테스트: `backend/tests/test_enhancement.py`
 
+- **전처리 A/B/C/D 비교 실험** (`backend/app/evaluation/preprocessing_ab.py`, `docs/2026-12-19-preprocessing-ab-experiment.md`)
+  - 원본 / dynaudnorm 음량 보정 / DeepFilterNet / 향상 → 보정을 같은 Whisper·디코딩 설정으로 비교
+  - 구간 30개를 소리 특징으로 고름: 저음량 15 (상대 발화 음량) + 조음 불명확 15 (보통 음량 중 추정 STOI)
+  - 구간만 잘라 Whisper로 / 앱과 같은 VAD + Whisper 두 방식, 같은 구간끼리 짝 비교와 부트스트랩 95% 구간
+  - 결과: 음량 보정은 저음량 구간에서도 차이 없음 (95% 구간이 0 포함), DeepFilterNet은 CER +29~60%p로 해로움.
+    추정 STOI는 올랐지만 작은 발화를 지워 음량이 10 dB 떨어지고 그 자리에 지어낸 말이 생김
+
 #### Fixed
 - **DeepFilterNet이 한 번도 돌지 않던 문제**: deepfilternet 0.5.6이 torchaudio 2.9+에 없는 `torchaudio.backend`를
   가져오다 실패해, 잡음 제거를 켜면 아무 표시 없이 noisereduce로 대신 돌았음
