@@ -30,7 +30,7 @@ const fromSettings = (s: RunSettings): Form => ({
   vadThreshold: String(s.vad_threshold ?? DEFAULT_VAD_THRESHOLD),
   silenceThreshold: String(s.hallucination_silence_threshold ?? DEFAULT_SILENCE_THRESHOLD),
   enableEnhancement: s.enable_enhancement,
-  enhancementMethod: s.enhancement_method ?? 'deepfilternet',
+  enhancementMethod: s.enhancement_method ?? 'noisereduce',
   initialPrompt: s.initial_prompt ?? '',
   enableDiarization: s.enable_diarization,
   numSpeakers: s.num_speakers,

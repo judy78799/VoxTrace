@@ -77,3 +77,10 @@ async def test_failure_is_recorded_not_replaced(tmp_path, monkeypatch):
     off = make_transcript(enhancement_enabled=False, decode_options={})
     assert audio_api.enhanced_audio_for(off, audio) is None and not audio_api.enhancement_info(off).requested
     await engine.dispose()
+
+
+def test_default_engine_is_noisereduce():
+    # DeepFilterNet은 전처리 비교 실험(2026-12-19)에서 CER을 29~60%p 올려 기본값에서 뺐다
+    from app.schemas.audio import TranscriptionRequest
+
+    assert TranscriptionRequest(file_id="f").enhancement_method == "noisereduce"

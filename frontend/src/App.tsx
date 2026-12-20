@@ -107,7 +107,7 @@ function App() {
       enable_vad: String(opts.enableVad),
       enable_diarization: String(!!opts.enableDiarization),
       enable_enhancement: String(opts.enableEnhancement),
-      ...(opts.enableEnhancement ? { enhancement_method: opts.enhancementMethod ?? 'deepfilternet' } : {}),
+      ...(opts.enableEnhancement ? { enhancement_method: opts.enhancementMethod ?? 'noisereduce' } : {}),
       enable_auto_filter: String(opts.enableAutoFilter),
       ...(opts.initialPrompt.trim() ? { initial_prompt: opts.initialPrompt.trim() } : {}),
       ...(opts.vadThreshold != null ? { vad_threshold: String(opts.vadThreshold) } : {}),

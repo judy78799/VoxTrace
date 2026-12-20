@@ -43,6 +43,12 @@ VoxTrace 프로젝트의 모든 중요한 변경사항은 이 문서에 기록�
   - 결과: 음량 보정은 저음량 구간에서도 차이 없음 (95% 구간이 0 포함), DeepFilterNet은 CER +29~60%p로 해로움.
     추정 STOI는 올랐지만 작은 발화를 지워 음량이 10 dB 떨어지고 그 자리에 지어낸 말이 생김
 
+
+#### Changed
+- **잡음 제거 기본 엔진을 noisereduce로**: DeepFilterNet은 전처리 비교 실험에서 CER을 29~60%p 올림.
+  선택 칸 안내에 실험 결과를 적고, noisereduce도 아직 측정 전이라 끄는 쪽이 가장 안전하다고 표시.
+  엔진 기록이 없는 예전 전사는 다시 전사 창에서 noisereduce로 채움 (당시 실제로 돈 엔진)
+
 #### Fixed
 - **DeepFilterNet이 한 번도 돌지 않던 문제**: deepfilternet 0.5.6이 torchaudio 2.9+에 없는 `torchaudio.backend`를
   가져오다 실패해, 잡음 제거를 켜면 아무 표시 없이 noisereduce로 대신 돌았음

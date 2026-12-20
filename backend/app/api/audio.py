@@ -587,7 +587,7 @@ async def transcribe_audio_stream(
     initial_prompt: Optional[str] = Query(None, max_length=1000),
     vad_threshold: Optional[float] = Query(None, ge=0.05, le=0.95),
     hallucination_silence_threshold: Optional[float] = Query(None, ge=0.5, le=10.0),
-    enhancement_method: str = Query("deepfilternet", pattern="^(deepfilternet|noisereduce)$"),
+    enhancement_method: str = Query("noisereduce", pattern="^(deepfilternet|noisereduce)$"),
     num_speakers: Optional[int] = Query(None, ge=1, le=10),
     participants: Annotated[list[str], Query(max_length=10)] = [],
     db: AsyncSession = Depends(get_db),

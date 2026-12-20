@@ -9,7 +9,7 @@ import { ParticipantsInput } from './ParticipantsInput'
 
 export interface TranscribeOptions {
   enableEnhancement: boolean
-  /** 기본 DeepFilterNet. 실패하면 다른 엔진으로 바꾸지 않고 원본으로 전사한다 */
+  /** 기본 noisereduce (DeepFilterNet은 비교 실험에서 해로웠음). 실패하면 다른 엔진으로 바꾸지 않고 원본으로 전사한다 */
   enhancementMethod?: EnhancementMethod
   enableVad: boolean
   enableAutoFilter: boolean
@@ -46,7 +46,7 @@ export function UploadPanel({ busy, error, onStart }: UploadPanelProps) {
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [options, setOptions] = useState<TranscribeOptions>({
     enableEnhancement: false,
-    enhancementMethod: 'deepfilternet',
+    enhancementMethod: 'noisereduce',
     enableVad: true,
     enableAutoFilter: false,
     initialPrompt: '',
@@ -170,7 +170,7 @@ export function UploadPanel({ busy, error, onStart }: UploadPanelProps) {
             hint="별도 파일로 만들어 인식에 쓰고, 결과 화면에서 원본과 바꿔 들어 볼 수 있습니다. 원본은 바뀌지 않습니다."
           />
           {options.enableEnhancement && (
-            <EnhancementMethodSelect value={options.enhancementMethod ?? 'deepfilternet'} onChange={(v) => set('enhancementMethod', v)} />
+            <EnhancementMethodSelect value={options.enhancementMethod ?? 'noisereduce'} onChange={(v) => set('enhancementMethod', v)} />
           )}
           <Toggle
             checked={options.enableAutoFilter}
@@ -213,10 +213,10 @@ export function EnhancementMethodSelect({ value, onChange }: { value: Enhancemen
     <label className="field field-inline enhancement-method">
       <span className="field-label">잡음 제거 엔진</span>
       <select value={value} onChange={(e) => onChange(e.target.value as EnhancementMethod)}>
-        <option value="deepfilternet">DeepFilterNet3 (신경망, 7분에 약 15초)</option>
         <option value="noisereduce">noisereduce (스펙트럼 차감, 빠름)</option>
+        <option value="deepfilternet">DeepFilterNet3 (신경망, 실험에서 원본보다 나빴음)</option>
       </select>
-      <span className="field-hint">어느 쪽이 인식에 도움이 되는지는 아직 측정하지 않았습니다. 실패하면 다른 엔진으로 바꾸지 않고 원본으로 전사합니다.</span>
+      <span className="field-hint">DeepFilterNet은 정답이 있는 녹음 2개에서 원본보다 CER이 29~60%p 나빴습니다 (작은 발화를 지우고 그 자리에 말을 지어냄). noisereduce는 아직 측정하지 않았습니다. 가장 안전한 쪽은 끄는 것입니다. 실패하면 다른 엔진으로 바꾸지 않고 원본으로 전사합니다.</span>
     </label>
   )
 }
