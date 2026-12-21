@@ -1,8 +1,9 @@
 """
 음성 개선 (잡음 제거)
 
-- deepfilternet: DeepFilterNet3 (딥러닝, 48kHz). 기본
-- noisereduce: 스펙트럼 감산 (정상 잡음용, 원본 샘플레이트)
+- noisereduce: 스펙트럼 감산 (정상 잡음용, 원본 샘플레이트). 기본
+- deepfilternet: DeepFilterNet3 (딥러닝, 48kHz). 비교 실험에서 CER을 크게 올림
+  (docs/2026-12-19-preprocessing-ab-experiment.md)
 
 원칙
 - 원본은 읽기만 하고, 결과는 별도 파일로 저장한다 (data/processed/)

@@ -4,20 +4,23 @@
 
 잡음, 잔향, 도전적인 음성 환경에 특화된 로컬 우선 음성 인식 시스템. 증거 녹취, 인터뷰 등 음질을 예측할 수 없는 실제 상황을 위해 설계되었습니다.
 
-## 주요 기능 (계획)
+## 주요 기능
 
-- 🎙️ **한국어 ASR** - 저음질 음성에 최적화
-- 👥 **화자 분리** - 누가 무엇을 말했는지 식별
-- 🔊 **음성 개선** - 잡음 제거, 잔향 제거
-- ✏️ **대화형 편집** - 신뢰도 시각화
-- 📊 **평가 지표** - CER/WER 품질 평가
+- 🎙️ **한국어 ASR** - MLX Whisper `large-v3-turbo`, Silero VAD 조각별 독립 추론 + 용어 프롬프트
+- 👥 **화자 분리** - sherpa-onnx (pyannote 분할 + WeSpeaker 임베딩), 화자 이름 지정
+- 🔊 **음성 개선 (선택)** - 잡음 제거: noisereduce(기본) 또는 DeepFilterNet3. 원본은 그대로 두고 별도 파일로 저장
+- ✏️ **검토·편집** - 단어 신뢰도 표시, 검토 표시, 빠진 발화 추가, AI 원문과 사용자 수정 분리 보관
+- 📊 **평가** - 정답 텍스트를 넣으면 CER과 세그먼트별 오류 분석, 같은 파일의 여러 전사 결과 비교
+- 🗂️ **프로젝트** - 프로젝트 만들기, 녹음 옮기기 (이동 기록 보존)
 - 🔒 **프라이버시 우선** - 모든 처리를 로컬에서 수행
 
 ## 프로젝트 상태
 
-**Phase 1: 기반 구축** ✅
+Phase 1~5는 구현됐고, Phase 6(음성 개선)은 잡음 제거만 들어가 있습니다. 모델은 모두 처음 쓸 때 불러옵니다.
 
-핵심 아키텍처 구축 완료. 모델은 아직 통합되지 않음.
+- **ASR 성능:** 회의 녹음 1개에서 CER 21.0%. 목표(15% 미만)에는 아직 못 미칩니다 ([실험](docs/2026-12-13-asr-settings-experiment.md))
+- **잡음 제거:** DeepFilterNet은 정답이 있는 녹음 2개에서 CER을 29~60%p 올렸습니다. noisereduce는 아직 측정하지 않았습니다. 끄는 쪽이 가장 안전합니다 ([실험](docs/2026-12-19-preprocessing-ab-experiment.md))
+- **아직 안 된 것:** 잔향 제거(WPE), 내보내기(txt/srt/vtt/json), faster-whisper와의 비교
 
 ## 빠른 시작
 
@@ -93,21 +96,22 @@ open http://localhost:8003/docs
 | Backend | FastAPI | 비동기 API 서버 |
 | Frontend | React + TypeScript | 사용자 인터페이스 |
 | Database | SQLite | 로컬 데이터 저장소 |
-| ASR | Whisper (예정) | 음성-텍스트 변환 |
-| Diarization | pyannote.audio (예정) | 화자 분리 |
-| Enhancement | DeepFilterNet, WPE (예정) | 음성 정리 |
+| ASR | MLX Whisper (`large-v3-turbo`) | 음성-텍스트 변환 |
+| VAD | Silero VAD | 말소리 구간 탐지, 전사 조각 나누기 |
+| Diarization | sherpa-onnx (pyannote seg + WeSpeaker) | 화자 분리 ([pyannote.audio와 비교](docs/2026-12-18-diarization-experiment.md)) |
+| Enhancement | noisereduce, DeepFilterNet3 | 잡음 제거 (WPE 잔향 제거는 예정) |
 
 ## 개발 로드맵
 
 | Phase | 초점 | 상태 |
 |-------|------|------|
 | 1 | 프로젝트 기반 | ✅ 완료 |
-| 2 | 음성 파이프라인 & VAD | 🔜 다음 |
-| 3 | 한국어 ASR 통합 | 📋 계획됨 |
-| 4 | 화자 분리 | 📋 계획됨 |
-| 5 | 전사 편집 UI | 📋 계획됨 |
-| 6 | 음성 개선 | 📋 계획됨 |
-| 7 | 평가 및 지표 | 📋 계획됨 |
+| 2 | 음성 파이프라인 & VAD | ✅ 완료 |
+| 3 | 한국어 ASR 통합 | ✅ 완료 (CER 목표 15% 미달) |
+| 4 | 화자 분리 | ✅ 완료 |
+| 5 | 전사 편집 UI | ✅ 완료 (내보내기 제외) |
+| 6 | 음성 개선 | 🚧 잡음 제거만 (WPE 예정) |
+| 7 | 평가 및 지표 | 🚧 CER·오류 분석 있음, 음질별 리포트 예정 |
 
 ## 설계 원칙
 
@@ -126,22 +130,30 @@ open http://localhost:8003/docs
 - CER/WER 객관적 측정
 - 실제 견고성 최적화
 
-## API 엔드포인트 (Phase 1)
+## API 엔드포인트
 
-### Audio
-- `POST /api/audio/upload` - 음성 파일 업로드
-- `POST /api/audio/transcribe` - 전사 요청
-- `GET /api/audio/file/{file_id}` - 파일 정보 조회
+### Audio (`/api/audio`)
+- `POST /upload` - 음성 파일 업로드
+- `POST /transcribe` - 전사 요청
+- `GET /transcribe/stream` - 전사 진행 상황 스트리밍 (화면에서 쓰는 쪽)
+- `GET /file/{file_id}` · `/audio` · `/spectrogram` · `/quality-analysis` - 파일 정보, 재생, 스펙트로그램, 음질 분석
 
-### Projects
-- `GET /api/projects/` - 프로젝트 목록
-- `POST /api/projects/` - 프로젝트 생성
-- `GET /api/projects/{id}` - 프로젝트 상세
+### Projects (`/api/projects`)
+- `GET /`, `POST /`, `GET|PATCH|DELETE /{id}` - 프로젝트 목록·생성·조회·수정·삭제
+- `PUT /{project_id}/files/{file_id}` - 녹음을 다른 프로젝트로 옮기기
 
-### Transcripts
-- `GET /api/transcripts/{file_id}/history` - 편집 이력
-- `PATCH /api/transcripts/{file_id}` - 전사 수정
-- `POST /api/transcripts/{file_id}/export` - 전사 내보내기
+### Transcripts (`/api/transcripts`)
+- `GET /`, `GET /{id}/result` · `/settings` · `/runs` - 전사 목록, 결과, 사용한 설정, 같은 파일의 다른 실행
+- `PATCH /segments/{segment_id}` - 세그먼트 수정 (편집 이력 기록)
+- `GET /{id}/review`, `PUT /segments/{id}/reviewed`, `PUT /{id}/gaps/{after_index}/reviewed` - 검토 상태
+- `POST /{id}/utterances`, `PUT|DELETE /utterances/{id}` - 빠진 발화 추가·수정·삭제
+- `PUT /{id}/speakers`, `PUT /segments/{id}/speaker` - 화자 이름, 세그먼트 화자 수정
+- ⚠️ `GET /{file_id}/history`, `PATCH /{file_id}`, `POST /{file_id}/export` - **Phase 1 더미 응답 그대로**
+
+### Analysis (`/api/analysis`)
+- `GET|PUT|DELETE /reference/{file_id}` - 정답 텍스트
+- `PUT|DELETE /tags/{segment_id}` - 세그먼트 오류 태그
+- `GET /transcripts/{id}` - 세그먼트별 특징과 CER (AI 원문 기준)
 
 전체 API 문서: http://localhost:8003/docs
 
@@ -153,6 +165,9 @@ open http://localhost:8003/docs
 - `transcripts` - ASR 결과
 - `transcript_segments` - 개별 발화
 - `transcript_edits` - 전체 편집 감사 추적
+- `added_utterances`, `reviewed_gaps` - 사용자가 추가한 발화, 검토한 빈 구간
+- `reference_texts`, `segment_error_tags` - 정답 텍스트, 오류 태그
+- `project_moves` - 녹음 이동 기록
 - `evaluations` - 성능 지표
 
 ## 개발
@@ -178,7 +193,7 @@ pnpm type-check                   # TypeScript 체크
 
 ## 기여
 
-이 프로젝트는 단계적 개발 접근 방식을 따릅니다. 현재 초점: **Phase 2** (음성 파이프라인).
+이 프로젝트는 단계적 개발 접근 방식을 따릅니다. 실험 기록은 [docs/](./docs)에 있습니다.
 
 ## 라이선스
 
@@ -187,7 +202,3 @@ TBD
 ## 감사의 글
 
 음질을 예측할 수 없는 실제 환경에서 견고한 ASR의 필요성에서 영감을 받았습니다.
-
----
-
-**참고**: 현재는 Phase 1 - 기반 인프라만 구축되었습니다. AI 모델은 이후 단계에서 통합됩니다.
