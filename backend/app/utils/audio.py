@@ -4,10 +4,19 @@ Audio Processing Utilities
 오디오 파일 메타데이터 추출 및 처리 유틸리티
 """
 
+import hashlib
 import json
 import subprocess
 from pathlib import Path
 from typing import Dict, Optional
+
+
+def sha256_file(path: str | Path, chunk: int = 1 << 20) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while block := f.read(chunk):
+            h.update(block)
+    return h.hexdigest()
 
 
 def extract_metadata_ffmpeg(file_path: str) -> Dict[str, any]:

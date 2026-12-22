@@ -12,6 +12,12 @@ export interface AudioUploadResponse {
   format: string
   size_bytes: number
   uploaded_at: string
+  sha256?: string | null
+  /** 같은 내용의 녹음이 이미 있어 새로 저장하지 않고 그 녹음을 돌려줌 */
+  duplicate?: boolean
+  uploaded_filename?: string | null
+  project_id?: string | null
+  project_name?: string | null
 }
 
 export interface QualityFlag {

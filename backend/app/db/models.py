@@ -49,6 +49,12 @@ class AudioFile(Base):
 
     uploaded_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
+    # 원본 내용의 SHA-256 (2026-12-23). 같은 파일을 다시 올리면 새로 저장하지 않고 이 녹음을 쓴다.
+    # sha256_source: 'upload' = 받은 바이트로 계산, 'backfill' = 칸이 생기기 전 녹음이라 나중에 디스크 파일로 계산
+    # (나중 계산은 그때 디스크에 있던 파일의 값이라, 업로드 당시와 같다는 증명은 되지 않는다)
+    sha256: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    sha256_source: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+
 
 class ProjectMove(Base):
     """

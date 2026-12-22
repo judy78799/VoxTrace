@@ -27,17 +27,19 @@ interface ProcessingViewProps {
   onRetry: () => void
   onCancel: () => void
   cancelLabel?: string
+  notice?: string | null
 }
 
 const BARS = 48
 
-export function ProcessingView({ filename, step, progress, error, onRetry, onCancel, cancelLabel = '다른 파일 고르기' }: ProcessingViewProps) {
+export function ProcessingView({ filename, step, progress, error, onRetry, onCancel, cancelLabel = '다른 파일 고르기', notice }: ProcessingViewProps) {
   const stage = stageOf(step)
 
   return (
     <div className="processing-screen">
       <div className="processing-card">
         <div className="processing-file">{filename}</div>
+        {notice && <p className="processing-notice">{notice}</p>}
 
         <ol className="stage-list">
           {STAGES.map((s, i) => {

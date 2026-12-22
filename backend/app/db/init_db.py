@@ -10,6 +10,7 @@ from pathlib import Path
 from sqlalchemy import text
 
 from app.db.base import engine, Base
+from app.utils.audio import sha256_file
 from app.db.models import (
     Project,
     AudioFile,
@@ -52,6 +53,10 @@ ADDED_COLUMNS: dict[str, list[tuple[str, str]]] = {
     "transcript_edits": [
         ("transcript_id", "VARCHAR(36)"),  # 2026-12-23
     ],
+    "audio_files": [
+        ("sha256", "VARCHAR(64)"),         # 2026-12-23
+        ("sha256_source", "VARCHAR(10)"),  # 2026-12-23
+    ],
 }
 
 # transcript_id 칸이 생기기 전 편집 기록을 대상 id로 되짚어 채운다. 정답 텍스트 교체 기록은
@@ -63,6 +68,20 @@ UPDATE transcript_edits SET transcript_id = COALESCE(
     (SELECT t.id FROM transcripts t WHERE t.id = transcript_edits.segment_id)
 ) WHERE transcript_id IS NULL AND edit_type != 'reference'
 """
+
+
+def _backfill_audio_hashes(conn) -> int:
+    """해시가 없는 녹음의 원본을 읽어 채운다 (원본은 읽기만 한다). 원본이 없는 녹음은 비워 둔다"""
+    conn.execute(text("CREATE INDEX IF NOT EXISTS ix_audio_files_sha256 ON audio_files (sha256)"))
+    rows = conn.execute(text("SELECT id, original_path FROM audio_files WHERE sha256 IS NULL")).all()
+    filled = 0
+    for file_id, path in rows:
+        if not Path(path).is_file():
+            continue
+        conn.execute(text("UPDATE audio_files SET sha256 = :h, sha256_source = 'backfill' WHERE id = :id"),
+                     {"h": sha256_file(path), "id": file_id})
+        filled += 1
+    return filled
 
 
 def _backfill_edit_transcripts(conn) -> int:
@@ -117,11 +136,14 @@ async def init_db():
         await conn.run_sync(Base.metadata.create_all)
         added = await conn.run_sync(_add_missing_columns)
         backfilled = await conn.run_sync(_backfill_edit_transcripts)
+        hashed = await conn.run_sync(_backfill_audio_hashes)
 
     if added:
         print(f"🔧 컬럼 추가: {', '.join(added)}")
     if backfilled:
         print(f"🔧 편집 기록 {backfilled}건에 전사 id 채움")
+    if hashed:
+        print(f"🔧 녹음 {hashed}개의 원본 해시 계산")
     print("\n✅ 데이터베이스 준비 완료! (기존 데이터 보존됨)")
     print(f"   SQLite DB: {db_dir / 'voxtrace.db'}")
     print("\n확인된 테이블:")

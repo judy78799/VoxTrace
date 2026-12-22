@@ -21,6 +21,12 @@ class AudioUploadResponse(BaseModel):
     format: str
     size_bytes: int
     uploaded_at: datetime
+    sha256: Optional[str] = None
+    # 같은 내용의 녹음이 이미 있어 새로 저장하지 않고 그 녹음을 돌려준 경우 (2026-12-23)
+    duplicate: bool = False
+    uploaded_filename: Optional[str] = None  # 이번에 올린 파일 이름 (filename은 기존 녹음의 이름)
+    project_id: Optional[str] = None  # 녹음의 현재 프로젝트
+    project_name: Optional[str] = None
 
 
 class TranscriptionRequest(BaseModel):

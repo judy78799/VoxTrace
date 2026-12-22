@@ -5,6 +5,7 @@ Handles audio file uploads, preprocessing, and transcription requests
 """
 
 import base64
+import hashlib
 import uuid
 import json
 import asyncio
@@ -18,7 +19,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.base import get_db
-from app.db.projects import get_or_create_default_project
+from app.db.projects import current_project_ids, get_or_create_default_project
 from app.db.models import AudioFile, ProcessedAudio, Project, Transcript
 from app.schemas.audio import (
     AudioUploadResponse,
@@ -51,7 +52,8 @@ async def upload_audio(
     """
     Upload an audio file for processing
 
-    Phase 2: 실제 파일 저장 및 메타데이터 추출
+    같은 내용(SHA-256)의 녹음이 이미 있고 원본이 남아 있으면 새로 저장하지 않고 그 녹음을 돌려준다
+    (duplicate=True). 다른 프로젝트에 있어도 옮기지 않고 현재 프로젝트를 알려 준다.
     """
     if not file.filename:
         raise HTTPException(status_code=400, detail="No filename provided")
@@ -67,8 +69,7 @@ async def upload_audio(
                    f"(max: {settings.MAX_UPLOAD_SIZE / 1024 / 1024:.0f}MB)"
         )
 
-    # 고유 ID 생성
-    file_id = str(uuid.uuid4())
+    sha256 = hashlib.sha256(file_content).hexdigest()
 
     # 프로젝트 ID 확인 또는 기본 프로젝트 사용
     if not project_id:
@@ -79,6 +80,13 @@ async def upload_audio(
         project = result.scalar_one_or_none()
         if not project:
             raise HTTPException(status_code=404, detail=f"Project not found: {project_id}")
+
+    existing = await find_same_audio(db, sha256)
+    if existing:
+        return await upload_response(db, existing, duplicate=True, uploaded_filename=file.filename)
+
+    # 고유 ID 생성
+    file_id = str(uuid.uuid4())
 
     # 파일 저장 경로 생성
     upload_dir = Path(settings.UPLOAD_DIR)
@@ -121,12 +129,29 @@ async def upload_audio(
         format=metadata['format'],
         size_bytes=file_size,
         uploaded_at=datetime.now(),
+        sha256=sha256,
+        sha256_source="upload",
     )
 
     db.add(audio_file)
     await db.commit()
     await db.refresh(audio_file)
 
+    return await upload_response(db, audio_file)
+
+
+async def find_same_audio(db: AsyncSession, sha256: str) -> Optional[AudioFile]:
+    """같은 내용의 녹음 중 원본이 남아 있는 가장 먼저 올린 것. 원본이 지워진 기록은 쓰지 않는다"""
+    rows = (await db.execute(
+        select(AudioFile).where(AudioFile.sha256 == sha256).order_by(AudioFile.uploaded_at)
+    )).scalars().all()
+    return next((a for a in rows if Path(a.original_path).is_file()), None)
+
+
+async def upload_response(db: AsyncSession, audio_file: AudioFile, duplicate: bool = False,
+                          uploaded_filename: Optional[str] = None) -> AudioUploadResponse:
+    project_id = (await current_project_ids(db, [audio_file.id])).get(audio_file.id, audio_file.project_id)
+    project = await db.get(Project, project_id)
     return AudioUploadResponse(
         file_id=audio_file.id,
         filename=audio_file.filename,
@@ -136,6 +161,11 @@ async def upload_audio(
         format=audio_file.format,
         size_bytes=audio_file.size_bytes,
         uploaded_at=audio_file.uploaded_at,
+        sha256=audio_file.sha256,
+        duplicate=duplicate,
+        uploaded_filename=uploaded_filename if duplicate else None,
+        project_id=project_id,
+        project_name=project.name if project else None,
     )
 
 

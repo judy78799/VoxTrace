@@ -206,6 +206,7 @@ function App() {
       {phase === 'processing' && uploaded && options ? (
         <ProcessingView
           filename={uploaded.filename}
+          notice={duplicateNotice(uploaded, projectId)}
           step={step}
           progress={progress}
           error={error}
@@ -240,3 +241,15 @@ function App() {
 }
 
 export default App
+
+
+/** 같은 파일을 다시 올렸을 때 안내. 기존 녹음으로 전사하므로 결과는 그 녹음의 다른 실행으로 쌓인다 */
+function duplicateNotice(file: AudioUploadResponse, currentProjectId: string): string | null {
+  if (!file.duplicate) return null
+  // macOS 파일 이름은 한글 자모가 분리된(NFD) 채로 올 수 있어 정규화해서 비교한다
+  const renamed = file.uploaded_filename && file.uploaded_filename.normalize('NFC') !== file.filename.normalize('NFC')
+    ? ` (올린 파일 이름: ${file.uploaded_filename})` : ''
+  const elsewhere = file.project_id && currentProjectId !== ALL_PROJECTS && file.project_id !== currentProjectId
+    ? ` 이 녹음은 '${file.project_name ?? '다른 프로젝트'}' 프로젝트에 있습니다.` : ''
+  return `이미 올린 녹음과 내용이 같아 새로 저장하지 않고 기존 녹음으로 전사합니다${renamed}.${elsewhere}`
+}
