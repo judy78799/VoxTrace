@@ -87,7 +87,7 @@ VoxTrace/
 - 신뢰도 시각화 (단어 단위)
 - 내보내기 (txt, srt, vtt, json): `POST /api/transcripts/{id}/export`. 확인하지 않은 AI 문장은 [미확인]으로 표시
 - 편집 기록 조회 `GET /{id}/history`, 여러 구간 한꺼번에 고치기 `PATCH /{id}`
-- 화면에는 아직 내보내기·편집 기록 보기가 없음 (API만)
+- 화면: 머리말의 "편집 기록" 창, "내보내기" 메뉴 (서버가 파일을 만든다)
 
 ### Phase 6: 음성 개선 🚧 (잡음 제거만)
 **기준선 확립 후에만 진행**
@@ -217,11 +217,10 @@ evaluations         → CER/WER 지표
 
 ## 다음 단계
 
-1. 화면에 내보내기 버튼과 편집 기록 보기 붙이기 (API는 2026-12-23 구현)
-2. noisereduce 효과 측정 (DeepFilterNet과 같은 전처리 비교 방식으로)
-3. 정답 있는 녹음을 늘려 CER 21% 결과가 다른 녹음에도 맞는지 확인
-4. MLX Whisper vs faster-whisper 비교
-5. WPE 잔향 제거
+1. noisereduce 효과 측정 (DeepFilterNet과 같은 전처리 비교 방식으로)
+2. 정답 있는 녹음을 늘려 CER 21% 결과가 다른 녹음에도 맞는지 확인
+3. MLX Whisper vs faster-whisper 비교
+4. WPE 잔향 제거
 
 ---
 

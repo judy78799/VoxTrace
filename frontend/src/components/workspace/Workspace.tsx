@@ -6,13 +6,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../services/api'
 import type { TranscriptionResult } from '../../types'
 import type { TranscribeOptions } from '../UploadPanel'
-import type { ReviewState, UtteranceInput } from '../../types/review'
-import { downloadExport, type ExportFormat } from '../../utils/export'
+import type { ExportFormat, ReviewState, UtteranceInput } from '../../types/review'
 import { formatTime } from '../../utils/format'
 import { usePlayed, type PlayItem } from '../../utils/usePlayed'
 import { enhancementText, isEdited, reviewRegions, savedEdits, sortedIndices, type Edits, type SortMode } from '../../utils/quality'
 import { StatusDot } from '../StatusDot'
 import { AnalysisView } from './AnalysisView'
+import { HistoryDialog } from './HistoryDialog'
 import { Inspector } from './Inspector'
 import { PlayerBar } from './PlayerBar'
 import { RetranscribeDialog } from './RetranscribeDialog'
@@ -38,6 +38,7 @@ export type Variant = 'original' | 'enhanced'
 
 export function Workspace({ result, onHome, onRetranscribe }: WorkspaceProps) {
   const [retranscribing, setRetranscribing] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const audioRef = useRef<HTMLAudioElement>(null)
   const resumeRef = useRef<{ time: number; play: boolean } | null>(null)
   const [edits, setEdits] = useState<Edits>(() => savedEdits(result.segments))
@@ -315,9 +316,15 @@ export function Workspace({ result, onHome, onRetranscribe }: WorkspaceProps) {
               setVariant(v)
             }}
           />
-          <ExportMenu onExport={(f) => downloadExport({ ...result, segments }, edits, {
-            reviewed, added: review?.added ?? [], speakerNames: diarization?.enabled ? speakerNames : null,
-          }, f)} />
+          <button
+            className="btn btn-secondary btn-sm"
+            disabled={!result.transcript_id}
+            title="이 전사에서 고친 글·화자·시각과 직접 넣은 말의 기록"
+            onClick={() => setHistoryOpen(true)}
+          >
+            편집 기록
+          </button>
+          <ExportMenu transcriptId={result.transcript_id ?? null} />
           <button
             className="btn btn-secondary btn-sm"
             disabled={!result.transcript_id || !audioAvailable}
@@ -465,6 +472,18 @@ export function Workspace({ result, onHome, onRetranscribe }: WorkspaceProps) {
         onSeek={(t) => seek(t, false)}
         onRegionClick={(i) => selectSegment(i)}
       />
+      {historyOpen && result.transcript_id && (
+        <HistoryDialog
+          transcriptId={result.transcript_id}
+          speakerNames={diarization?.enabled ? speakerNames : {}}
+          onClose={() => setHistoryOpen(false)}
+          onJump={(index, time) => {
+            setTab('transcript')
+            if (index !== null) select(index)
+            seek(time)
+          }}
+        />
+      )}
       {retranscribing && result.transcript_id && (
         <RetranscribeDialog
           transcriptId={result.transcript_id}
@@ -501,8 +520,16 @@ function VariantSwitch({ variant, available, onChange }: {
   )
 }
 
-function ExportMenu({ onExport }: { onExport: (f: ExportFormat) => void }) {
+/**
+ * 내보내기는 서버가 만든다 (POST /transcripts/{id}/export). 저장된 수정본을 쓰고,
+ * 사람이 확인하지 않은 AI 문장은 [미확인], 고친 문장은 [수정됨], 직접 넣은 말은 [직접 추가]로 표시한다.
+ */
+function ExportMenu({ transcriptId }: { transcriptId: string | null }) {
   const [open, setOpen] = useState(false)
+  const [markStatus, setMarkStatus] = useState(true)
+  const [withConfidence, setWithConfidence] = useState(false)
+  const [busy, setBusy] = useState<ExportFormat | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -513,25 +540,64 @@ function ExportMenu({ onExport }: { onExport: (f: ExportFormat) => void }) {
   }, [open])
 
   const items: { format: ExportFormat; label: string; hint: string }[] = [
-    { format: 'txt', label: '텍스트 (.txt)', hint: '시각 + 문장' },
+    { format: 'txt', label: '텍스트 (.txt)', hint: '시각 + 화자 + 문장' },
     { format: 'srt', label: '자막 (.srt)', hint: '영상 편집기용' },
     { format: 'vtt', label: '웹 자막 (.vtt)', hint: '브라우저 플레이어용' },
-    { format: 'json', label: '전체 데이터 (.json)', hint: 'AI 원문·수정본·신뢰도 포함' },
+    { format: 'json', label: '전체 데이터 (.json)', hint: 'AI 원문·수정본·상태·신뢰도 모두 (아래 설정과 무관)' },
   ]
+
+  const download = async (format: ExportFormat) => {
+    if (!transcriptId) return
+    setBusy(format)
+    setError(null)
+    try {
+      const { blob, filename } = await api.exportTranscript(transcriptId, {
+        format, mark_status: markStatus, include_confidence: withConfidence,
+      })
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob)
+      a.download = filename
+      a.click()
+      URL.revokeObjectURL(a.href)
+      setOpen(false)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '내보내기 실패')
+    } finally {
+      setBusy(null)
+    }
+  }
 
   return (
     <div className="menu" ref={ref}>
-      <button className="btn btn-secondary btn-sm" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+      <button
+        className="btn btn-secondary btn-sm"
+        disabled={!transcriptId}
+        title={transcriptId ? undefined : '저장된 전사만 내보낼 수 있습니다'}
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+      >
         내보내기 ▾
       </button>
       {open && (
         <div className="menu-list" role="menu">
           {items.map((it) => (
-            <button key={it.format} role="menuitem" onClick={() => { onExport(it.format); setOpen(false) }}>
-              <span>{it.label}</span>
+            <button key={it.format} role="menuitem" disabled={busy !== null} onClick={() => download(it.format)}>
+              <span>{busy === it.format ? '만드는 중…' : it.label}</span>
               <span className="muted small">{it.hint}</span>
             </button>
           ))}
+          <div className="menu-options">
+            <label>
+              <input type="checkbox" checked={markStatus} onChange={(e) => setMarkStatus(e.target.checked)} />
+              <span>확인 상태 표시 <span className="muted">[미확인] [수정됨] [직접 추가]</span></span>
+            </label>
+            <label>
+              <input type="checkbox" checked={withConfidence} onChange={(e) => setWithConfidence(e.target.checked)} />
+              <span>신뢰도 붙이기 <span className="muted">(AI 원문만)</span></span>
+            </label>
+            {!markStatus && <p className="small warn-text">표시를 끄면 AI 추정과 사람이 확인한 글이 파일에서 구분되지 않습니다.</p>}
+          </div>
+          {error && <p className="alert alert-error small">{error}</p>}
         </div>
       )}
     </div>

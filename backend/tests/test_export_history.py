@@ -140,8 +140,8 @@ async def test_export_marks_status_and_skips_no_speech(client):
     body = [x for x in lines if x and not x.startswith("#")]
     assert body == [
         "[00:00:00 - 00:00:02] 홍길동: 네요 (신뢰도 0.70)",
-        "[00:00:02 - 00:00:04] SPEAKER_02: a<b> [미확인]",
-        "[00:00:06 - 00:00:07] 화자 미상: 빠진 말 [직접 추가]",
+        "[00:00:02 - 00:00:04] 화자 3: a<b> [미확인]",
+        "[00:00:06 - 00:00:07] 화자 모름: 빠진 말 [직접 추가]",
     ]
     assert "지어낸 말" not in r.text
 
@@ -151,11 +151,11 @@ async def test_export_marks_status_and_skips_no_speech(client):
 
     srt = (await client.post("/t/t/export", json={"format": "srt"})).text
     assert srt.startswith("1\n00:00:00,000 --> 00:00:02,000\n홍길동: 네요\n\n2\n")
-    assert "3\n00:00:06,500 --> 00:00:07,250\n화자 미상: 빠진 말 [직접 추가]\n" in srt
+    assert "3\n00:00:06,500 --> 00:00:07,250\n화자 모름: 빠진 말 [직접 추가]\n" in srt
 
     vtt = (await client.post("/t/t/export", json={"format": "vtt"})).text
     assert vtt.startswith("WEBVTT\n\nNOTE\n파일: 회의 녹음.m4a\n")
-    assert "00:00:02.000 --> 00:00:04.000\n<v SPEAKER_02>a&lt;b&gt; [미확인]\n" in vtt
+    assert "00:00:02.000 --> 00:00:04.000\n<v 화자 3>a&lt;b&gt; [미확인]\n" in vtt
 
     data = json.loads((await client.post("/t/t/export", json={"format": "json"})).text)
     assert [(x["id"], x["status"]) for x in data["items"]] == [
@@ -166,6 +166,20 @@ async def test_export_marks_status_and_skips_no_speech(client):
 
     assert (await client.post("/t/t/export", json={"format": "docx"})).status_code == 422
     assert (await client.post("/t/nope/export", json={"format": "txt"})).status_code == 404
+
+
+def test_speaker_display_matches_frontend():
+    assert ex.speaker_display("SPEAKER_00", {}) == "화자 1"
+    assert ex.speaker_display("SPEAKER_00", {"SPEAKER_00": "홍길동"}) == "홍길동"
+    assert ex.speaker_display(None, {}) == "화자 모름"
+
+
+def test_suspicious_unreviewed_gets_its_own_marker():
+    meta = ex.ExportMeta("t", "a.wav", datetime(2026, 12, 23), "m", "v", "ko", 0, 2, 0, {})
+    items = [ex.ExportItem("a", "segment", 0, 1, None, None, None, "구독 좋아요", "구독 좋아요", "unreviewed", None, True),
+             ex.ExportItem("b", "segment", 1, 2, None, None, None, "네", "네", "reviewed", None, True)]
+    body = [x for x in ex.to_txt(meta, items).splitlines() if x and not x.startswith("#")]
+    assert body == ["[00:00:00 - 00:00:01] 구독 좋아요 [미확인·환각 의심]", "[00:00:01 - 00:00:02] 네"]
 
 
 def test_clock_and_confidence():

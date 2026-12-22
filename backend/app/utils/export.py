@@ -4,6 +4,8 @@
 원칙
 - 무엇이 AI 추정이고 무엇을 사람이 확인·수정·추가했는지 파일에서도 구분한다 (mark_status).
   사람이 듣지 않은 AI 문장은 [미확인]으로 남긴다. 확인한 AI 문장만 표시 없이 나간다
+- 환각 의심 구간(반복·압축률 등, 화면의 '의심' 표시와 같은 기준)은 빼지 않고 [미확인·환각 의심]으로 남긴다
+- 화자 표기는 화면과 같다: 붙인 이름, 없으면 "화자 1"(SPEAKER_00), 화자가 없는 구간은 "화자 모름"
 - 사용자가 '말소리 없음'으로 지운 구간은 글 형식(txt, srt, vtt)에서 뺀다. json에는 원문과 함께 남긴다
 - 신뢰도는 단어 확률 평균이고 AI 원문일 때만 붙인다 (사람이 고친 글에는 의미가 없다)
 """
@@ -11,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Literal, Optional
@@ -18,8 +21,10 @@ from typing import Literal, Optional
 Status = Literal["unreviewed", "reviewed", "edited", "added", "no_speech"]
 
 MARKERS: dict[str, str] = {"unreviewed": "[미확인]", "edited": "[수정됨]", "added": "[직접 추가]"}
+SUSPICIOUS_MARKER = "[미확인·환각 의심]"
 LEGEND = [
     "[미확인] 사람이 듣고 확인하지 않은 AI 전사",
+    "[미확인·환각 의심] 확인하지 않았고 반복·압축률 등으로 지어냈을 가능성이 높은 AI 전사",
     "[수정됨] 사용자가 고친 문장",
     "[직접 추가] AI가 빠뜨려 사용자가 넣은 말",
     "표시 없음: 사람이 듣고 맞다고 확인한 AI 전사",
@@ -39,6 +44,7 @@ class ExportItem:
     original_text: Optional[str]  # AI 원문. 직접 추가한 말은 None
     status: Status
     confidence: Optional[float]  # 단어 확률 평균, AI 원문일 때만
+    suspicious: bool = False  # 환각 의심 (AI 원문 기준)
 
 
 @dataclass
@@ -87,17 +93,27 @@ def _clock(seconds: float, sep: str, millis: bool = True) -> str:
     return f"{h:02d}:{m:02d}:{s:02d}{sep}{ms:03d}" if millis else f"{h:02d}:{m:02d}:{s:02d}"
 
 
+def speaker_display(label: Optional[str], names: dict[str, str]) -> str:
+    """frontend utils/speakers.ts의 speakerName과 같은 규칙"""
+    if not label:
+        return "화자 모름"
+    if names.get(label):
+        return names[label]
+    m = re.fullmatch(r"SPEAKER_(\d+)", label)
+    return f"화자 {int(m.group(1)) + 1}" if m else label
+
+
 def _speaker_text(item: ExportItem, any_speaker: bool) -> Optional[str]:
-    if item.speaker_name:
-        return item.speaker_name
-    if item.speaker:
-        return item.speaker
-    return "화자 미상" if any_speaker else None
+    if not any_speaker:
+        return None  # 화자 분리를 하지 않은 전사
+    return speaker_display(item.speaker, {item.speaker: item.speaker_name} if item.speaker and item.speaker_name else {})
 
 
 def _body(item: ExportItem, mark_status: bool, include_confidence: bool) -> str:
     text = _one_line(item.text)
-    if mark_status and item.status in MARKERS:
+    if mark_status and item.status == "unreviewed" and item.suspicious:
+        text += f" {SUSPICIOUS_MARKER}"
+    elif mark_status and item.status in MARKERS:
         text += f" {MARKERS[item.status]}"
     if include_confidence and item.confidence is not None:
         text += f" (신뢰도 {item.confidence:.2f})"

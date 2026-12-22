@@ -28,3 +28,29 @@ export interface ReviewState {
   has_reference: boolean
   reference_from_this: boolean
 }
+
+/** 편집 기록 한 건 (GET /transcripts/{id}/history) */
+export interface EditHistoryEntry {
+  id: string
+  edited_at: string
+  edit_type: 'text' | 'speaker' | 'timing' | 'add' | 'delete' | 'reference' | string
+  target: 'segment' | 'utterance' | 'speakers' | 'reference'
+  target_id: string
+  segment_index: number | null
+  start: number | null  // 대상의 지금 시각 (지운 말은 null)
+  end: number | null
+  before: string
+  after: string
+  edited_by: string
+  notes: string | null
+}
+
+export type ExportFormat = 'txt' | 'srt' | 'vtt' | 'json'
+
+export interface ExportOptions {
+  format: ExportFormat
+  include_timestamps?: boolean
+  include_speakers?: boolean
+  include_confidence?: boolean
+  mark_status?: boolean
+}

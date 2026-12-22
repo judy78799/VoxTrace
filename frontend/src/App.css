@@ -307,6 +307,15 @@
   padding: 8px 10px; border-radius: 4px; text-align: left;
 }
 .menu-list button:hover { background: var(--raised); }
+.menu-list button:disabled { opacity: 0.6; cursor: default; }
+.menu-options {
+  display: flex; flex-direction: column; gap: 6px;
+  margin-top: 4px; padding: 8px 10px 6px; border-top: 1px solid var(--border-strong); font-size: 12px;
+}
+.menu-options label { display: flex; align-items: flex-start; gap: 6px; cursor: pointer; }
+.menu-options input { margin-top: 2px; }
+.menu-list .alert { margin: 6px 4px 2px; }
+.warn-text { color: var(--warn); }
 
 /* 전사 편집기 */
 .editor { max-width: 860px; margin: 0 auto; padding: 0 32px 48px; }
@@ -651,6 +660,24 @@ kbd {
   width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 32px); margin: auto; padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius);
   background: var(--panel); color: var(--text);
 }
+.dialog-wide { width: min(760px, calc(100vw - 32px)); }
+
+/* 편집 기록 */
+.history-list { list-style: none; display: flex; flex-direction: column; gap: 6px; max-height: 60vh; overflow-y: auto; }
+.history-item {
+  width: 100%; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; text-align: left;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel-2); color: var(--text);
+}
+.history-item:not(:disabled):hover { border-color: var(--border-strong); background: var(--raised); cursor: pointer; }
+.history-item:disabled { cursor: default; }
+.history-meta { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; }
+.history-type { color: var(--accent-hi); font-weight: 600; }
+.history-change { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; font-size: 13px; line-height: 1.5; }
+.history-before, .history-after { max-height: 6.5em; overflow-y: auto; white-space: pre-wrap; word-break: break-word; }
+.history-before { color: var(--muted); text-decoration: line-through; text-decoration-color: rgba(148, 163, 184, 0.5); }
+.history-after { color: var(--text-strong); }
+.history-arrow { color: var(--faint); }
+
 .dialog::backdrop { background: rgba(2, 6, 23, 0.7); }
 .dialog-body { display: flex; flex-direction: column; gap: 14px; padding: 20px 22px; }
 .dialog-body h2 { font-size: 16px; color: var(--text-strong); }

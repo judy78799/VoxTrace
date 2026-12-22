@@ -14,7 +14,7 @@ import type {
   RunSettings,
   RunSummary,
 } from '../types'
-import type { ReviewState, UtteranceInput } from '../types/review'
+import type { EditHistoryEntry, ExportOptions, ReviewState, UtteranceInput } from '../types/review'
 import type { ErrorCategory, ErrorTag, TranscriptAnalysis } from '../types/analysis'
 
 const API_BASE = '/api'
@@ -228,5 +228,22 @@ export const api = {
   /** 녹음을 다른 프로젝트로 옮긴다 */
   async moveFile(projectId: string, fileId: string): Promise<ProjectMoveResponse> {
     return request(`${API_BASE}/projects/${projectId}/files/${fileId}`, { method: 'PUT' })
+  },
+
+  /** 이 전사에서 고친 기록 (오래된 것부터) */
+  async getEditHistory(transcriptId: string): Promise<EditHistoryEntry[]> {
+    return request(`${API_BASE}/transcripts/${transcriptId}/history`)
+  },
+
+  /** 서버에서 내보내기 파일을 만들어 받는다. 파일 이름은 서버가 정한다 (녹음 이름 + 확장자) */
+  async exportTranscript(transcriptId: string, options: ExportOptions): Promise<{ blob: Blob; filename: string }> {
+    const res = await fetch(`${API_BASE}/transcripts/${transcriptId}/export`, json('POST', options))
+    if (!res.ok) {
+      const body = await res.json().catch(() => null)
+      throw new Error(typeof body?.detail === 'string' ? body.detail : `내보내기 실패 (${res.status})`)
+    }
+    const disposition = res.headers.get('Content-Disposition') ?? ''
+    const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/)?.[1]
+    return { blob: await res.blob(), filename: encoded ? decodeURIComponent(encoded) : `transcript.${options.format}` }
   },
 }

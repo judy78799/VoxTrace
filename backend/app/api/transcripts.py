@@ -43,6 +43,7 @@ from app.schemas.transcript import (
     UtteranceOut,
 )
 from app.utils import export as exporter
+from app.utils.post_processing import filter_suspicious_segments
 from app.utils.review import reference_from_review, silent_gaps
 
 router = APIRouter()
@@ -379,8 +380,17 @@ async def _export_data(transcript_id: str, db: AsyncSession) -> tuple[exporter.E
     reviewed = set(state.reviewed_segment_ids)
     names = transcript.speaker_names or {}
 
+    segs = await _segments(transcript_id, db)
+    # 화면(저장된 전사 다시 열기)과 같은 기준으로 환각 의심을 계산한다
+    flagged = filter_suspicious_segments([
+        {"id": s.id, "start": s.start_time, "end": s.end_time, "text": s.original_text,
+         "confidence": s.confidence if s.confidence is not None else 1.0,
+         "compression_ratio": s.compression_ratio, "words": s.words or [],
+         "word_confidence": exporter.mean_word_confidence(s.words), "speaker": s.speaker}
+        for s in segs
+    ], auto_filter=False)
     items = []
-    for s in await _segments(transcript_id, db):
+    for s, f in zip(segs, flagged):
         status = exporter.segment_status(s.is_edited, s.edited_text, s.id in reviewed)
         speaker = s.edited_speaker or s.speaker
         items.append(exporter.ExportItem(
@@ -389,6 +399,7 @@ async def _export_data(transcript_id: str, db: AsyncSession) -> tuple[exporter.E
             text=(s.edited_text or "") if s.is_edited else s.original_text, original_text=s.original_text,
             status=status,
             confidence=exporter.mean_word_confidence(s.words) if status in ("reviewed", "unreviewed") else None,
+            suspicious=bool(f["is_suspicious"]),
         ))
     for u in await _added(transcript_id, db):
         items.append(exporter.ExportItem(
