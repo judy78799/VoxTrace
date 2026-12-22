@@ -31,21 +31,26 @@
 VoxTrace/
 ├── backend/           # FastAPI + Python
 │   ├── app/
-│   │   ├── api/       # REST 엔드포인트
-│   │   ├── models/    # AI 모델 추상화
-│   │   ├── db/        # SQLAlchemy 모델
-│   │   ├── core/      # 설정 및 유틸리티
-│   │   └── schemas/   # Pydantic 스키마
-│   └── tests/
-├── frontend/          # React + TypeScript
+│   │   ├── api/         # REST 엔드포인트 (audio, projects, transcripts, library, analysis)
+│   │   ├── models/      # AI 모델 (asr, vad, diarization, enhancement, audio_analysis)
+│   │   ├── evaluation/  # 실험·벤치마크 스크립트 (CER, 화자 분리, 전처리 비교)
+│   │   ├── db/          # SQLAlchemy 모델
+│   │   ├── core/        # 설정 및 유틸리티
+│   │   └── schemas/     # Pydantic 스키마
+│   ├── tests/
+│   └── data/            # 사용자 데이터 (git 제외). 경로는 backend/ 기준 상대경로
+│       ├── uploads/     # 원본 음성
+│       ├── processed/   # 개선 음성
+│       ├── db/          # SQLite 데이터베이스
+│       ├── models/      # 화자 분리 ONNX 모델
+│       └── experiments/ # 실험 정답·결과
+├── frontend/            # React + TypeScript
 │   └── src/
 │       ├── components/
-│       ├── services/  # API 클라이언트
-│       └── types/     # TypeScript 정의
-└── data/              # 사용자 데이터 (git 제외)
-    ├── uploads/       # 원본 음성
-    ├── processed/     # 개선 음성
-    └── db/            # SQLite 데이터베이스
+│       ├── services/    # API 클라이언트
+│       └── types/       # TypeScript 정의
+├── data/benchmarks/     # 벤치마크 결과 (git 제외)
+└── docs/                # 실험 기록 (YYYY-MM-DD-이름.md)
 ```
 
 ## 개발 단계
@@ -57,41 +62,42 @@ VoxTrace/
 - 모델 인터페이스 (실제 모델 없음)
 - 기본 프론트엔드
 
-### Phase 2: 음성 파이프라인
+### Phase 2: 음성 파이프라인 ✅
 - 파일 업로드 및 검증
-- 음성 분할 (긴 파일 → 청크)
+- 음성 분할 (VAD 조각, 최대 20초)
 - 타임스탬프 정렬
 - VAD 통합 (Silero VAD)
 
-### Phase 3: 한국어 ASR
-**중요: 모델 선택**
-- M4 Mac에서 MLX Whisper vs faster-whisper 테스트
-- 벤치마크: 메모리 사용량, 속도, CER
-- 가정이 아닌 데이터 기반 선택
+### Phase 3: 한국어 ASR ✅ (CER 목표 미달)
+- MLX Whisper `large-v3-turbo` + VAD 조각별 독립 추론 + 조각마다 용어 프롬프트
+- 회의 녹음 1개에서 CER 21.0% (목표 15% 미만): docs/2026-12-13-asr-settings-experiment.md
+- MLX 안에서 turbo vs medium만 비교함 (turbo가 CER 약 10%p 낮음). **faster-whisper는 아직 측정하지 않음**
+- 같은 설정이라도 프로세스가 바뀌면 결과가 달라질 수 있다 → 비교는 여러 프로세스에서 여러 번
 
-### Phase 4: 화자 분리
+### Phase 4: 화자 분리 ✅
 - sherpa-onnx 통합 (pyannote 분할 + WeSpeaker 임베딩, pyannote.audio와 비교 후 선택: docs/2026-12-18-diarization-experiment.md)
 - ASR과 병렬 실행
 - 타임스탬프 기준 병합
 - 겹치는 음성 처리
+- 화자 이름 지정 (AI 결과는 그대로 두고 사용자 수정을 따로 저장)
 
-### Phase 5: 사용자 편집
-- 전사 편집기 UI
-- 편집 이력 추적
-- 신뢰도 시각화
-- 내보내기 형식 (txt, srt, vtt, json)
+### Phase 5: 사용자 편집 ✅ (내보내기 제외)
+- 전사 편집기 UI, 검토 표시, 빠진 발화 추가
+- 편집 이력 추적 (`PATCH /api/transcripts/segments/{id}` → `transcript_edits`)
+- 신뢰도 시각화 (단어 단위)
+- ⚠️ 내보내기(txt, srt, vtt, json), `GET /{file_id}/history`, `PATCH /{file_id}`는 **Phase 1 더미 응답 그대로**
 
-### Phase 6: 음성 개선
+### Phase 6: 음성 개선 🚧 (잡음 제거만)
 **기준선 확립 후에만 진행**
-- DeepFilterNet (잡음 제거)
-- WPE (잔향 제거)
-- A/B 테스트: 원본 vs 개선
-- CER/WER 개선도 측정
+- 잡음 제거: noisereduce(기본), DeepFilterNet3 (선택). 실패하면 다른 엔진으로 바꾸지 않고 원본으로 전사
+- A/B 테스트 결과: DeepFilterNet은 CER +29~60%p로 해로움, 음량 보정(dynaudnorm)은 차이 없음,
+  noisereduce는 미측정: docs/2026-12-19-preprocessing-ab-experiment.md
+- WPE (잔향 제거): 미구현
 
-### Phase 7: 평가
-- 정답 텍스트 비교
-- CER/WER 계산 (jiwer)
-- 음질 분류
+### Phase 7: 평가 🚧
+- 정답 텍스트 비교, CER 계산, 세그먼트별 오류 분석·오류 태그 (AI 원문 기준) ✅
+- 같은 파일의 여러 전사 결과 비교 ✅
+- 음질 분류 (추정 STOI 등은 실험 스크립트에만 있음)
 - 성능 리포트
 
 ## 기술 결정
@@ -110,11 +116,12 @@ VoxTrace/
 ### 모델 (향후 단계)
 | 모델 | 목적 | 상태 |
 |------|------|------|
-| MLX Whisper / faster-whisper | ASR | Phase 3 |
-| sherpa-onnx (pyannote seg + WeSpeaker) | 화자 분리 | Phase 4 ✅ |
-| Silero VAD | 음성 구간 탐지 | Phase 2 |
-| DeepFilterNet | 잡음 제거 | Phase 6 |
-| WPE | 잔향 제거 | Phase 6 |
+| MLX Whisper `large-v3-turbo` | ASR | ✅ 사용 중 (faster-whisper 미측정) |
+| sherpa-onnx (pyannote seg + WeSpeaker) | 화자 분리 | ✅ 사용 중 |
+| Silero VAD | 음성 구간 탐지 | ✅ 사용 중 |
+| noisereduce | 잡음 제거 (기본) | ✅ 사용 중, 효과 미측정 |
+| DeepFilterNet3 | 잡음 제거 (선택) | ✅ 들어 있음, 실험에서 해로움 |
+| WPE | 잔향 제거 | 📋 미구현 |
 
 ## 데이터베이스 설계 원칙
 
@@ -191,7 +198,7 @@ evaluations         → CER/WER 지표
 - 메모리 사용량 모니터링
 
 ### MLX vs faster-whisper
-**TODO: Phase 3 벤치마크**
+**TODO: 아직 측정하지 않음** (MLX 안의 모델 비교만 함, `app/evaluation/asr_model_benchmark.py`)
 - 분당 처리 속도
 - 최대 메모리 사용량
 - 테스트 데이터셋 CER
@@ -206,14 +213,13 @@ evaluations         → CER/WER 지표
 3. **투명성**: AI가 확신하는 것을 사용자에게 보여줄 수 있는가?
 4. **평가**: 실제 증거 녹취에서 어떤 지표가 중요한가?
 
-## Phase 1 이후 다음 단계
+## 다음 단계
 
-1. 음성 업로드 및 저장 설정
-2. Silero VAD 통합
-3. 한국어 음성으로 Whisper 변형 벤치마크
-4. 기본 전사 편집기 구현
-5. 엔드투엔드 파이프라인 테스트
-6. 그 후에 음성 개선 추가
+1. 내보내기(txt, srt, vtt, json)와 편집 이력 조회 API를 실제로 구현 (지금은 더미)
+2. noisereduce 효과 측정 (DeepFilterNet과 같은 전처리 비교 방식으로)
+3. 정답 있는 녹음을 늘려 CER 21% 결과가 다른 녹음에도 맞는지 확인
+4. MLX Whisper vs faster-whisper 비교
+5. WPE 잔향 제거
 
 ---
 
