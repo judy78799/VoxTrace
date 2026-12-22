@@ -20,7 +20,7 @@ Phase 1~5는 구현됐고, Phase 6(음성 개선)은 잡음 제거만 들어가 
 
 - **ASR 성능:** 회의 녹음 1개에서 CER 21.0%. 목표(15% 미만)에는 아직 못 미칩니다 ([실험](docs/2026-12-13-asr-settings-experiment.md))
 - **잡음 제거:** DeepFilterNet은 정답이 있는 녹음 2개에서 CER을 29~60%p 올렸습니다. noisereduce는 아직 측정하지 않았습니다. 끄는 쪽이 가장 안전합니다 ([실험](docs/2026-12-19-preprocessing-ab-experiment.md))
-- **아직 안 된 것:** 잔향 제거(WPE), 내보내기(txt/srt/vtt/json), faster-whisper와의 비교
+- **아직 안 된 것:** 잔향 제거(WPE), 화면의 내보내기·편집 기록 보기 (API는 있음), faster-whisper와의 비교
 
 ## 빠른 시작
 
@@ -109,7 +109,7 @@ open http://localhost:8003/docs
 | 2 | 음성 파이프라인 & VAD | ✅ 완료 |
 | 3 | 한국어 ASR 통합 | ✅ 완료 (CER 목표 15% 미달) |
 | 4 | 화자 분리 | ✅ 완료 |
-| 5 | 전사 편집 UI | ✅ 완료 (내보내기 제외) |
+| 5 | 전사 편집 UI | ✅ 완료 (내보내기·편집 기록은 API만) |
 | 6 | 음성 개선 | 🚧 잡음 제거만 (WPE 예정) |
 | 7 | 평가 및 지표 | 🚧 CER·오류 분석 있음, 음질별 리포트 예정 |
 
@@ -148,7 +148,9 @@ open http://localhost:8003/docs
 - `GET /{id}/review`, `PUT /segments/{id}/reviewed`, `PUT /{id}/gaps/{after_index}/reviewed` - 검토 상태
 - `POST /{id}/utterances`, `PUT|DELETE /utterances/{id}` - 빠진 발화 추가·수정·삭제
 - `PUT /{id}/speakers`, `PUT /segments/{id}/speaker` - 화자 이름, 세그먼트 화자 수정
-- ⚠️ `GET /{file_id}/history`, `PATCH /{file_id}`, `POST /{file_id}/export` - **Phase 1 더미 응답 그대로**
+- `GET /{id}/history` - 편집 기록 (고친 글·화자·시각, 추가했다가 지운 말 포함)
+- `PATCH /{id}` - 여러 구간 글·화자 한꺼번에 고치기 (전부 검사 후 적용, '확인함'으로 표시하지 않음)
+- `POST /{id}/export` - 내보내기 (txt, srt, vtt, json). 확인하지 않은 AI 문장은 `[미확인]`, 고친 문장은 `[수정됨]`, 직접 넣은 말은 `[직접 추가]`
 
 ### Analysis (`/api/analysis`)
 - `GET|PUT|DELETE /reference/{file_id}` - 정답 텍스트

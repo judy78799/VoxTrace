@@ -9,7 +9,9 @@ import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import PlainTextResponse
+from urllib.parse import quote
+
+from fastapi.responses import Response
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,17 +33,56 @@ from app.schemas.transcript import (
     ReviewState,
     SegmentEditRequest,
     SegmentEditResponse,
+    EditHistoryEntry,
     SegmentSpeakerIn,
     SpeakerNamesIn,
-    TranscriptUpdate,
-    TranscriptHistory,
+    TranscriptBulkEditIn,
+    TranscriptBulkEditOut,
     TranscriptExport,
     UtteranceIn,
     UtteranceOut,
 )
+from app.utils import export as exporter
 from app.utils.review import reference_from_review, silent_gaps
 
 router = APIRouter()
+
+
+def _clean_text(edited_text: str, no_speech: bool) -> str:
+    text = "" if no_speech else edited_text.strip()
+    if not text and not no_speech:
+        raise HTTPException(status_code=422, detail="빈 텍스트로는 저장할 수 없습니다")
+    return text
+
+
+def _apply_text(db: AsyncSession, segment: TranscriptSegment, new_text: str, no_speech: bool) -> bool:
+    """AI 원문은 두고 edited_text에만 쓴다. 바뀌면 기록하고 True. AI 원문과 같으면 수정을 되돌린다"""
+    previous = segment.edited_text if segment.is_edited else segment.original_text
+    if new_text == previous:
+        return False  # 바뀐 것이 없으면 기록하지 않음
+    reverted = new_text == segment.original_text
+    _log_edit(db, segment.transcript_id, segment.id, previous, new_text, "text",
+              "AI 원문으로 되돌림" if reverted else "말소리 없음" if no_speech else None)
+    segment.edited_text = None if reverted else new_text
+    segment.is_edited = not reverted
+    return True
+
+
+def _check_speaker(segment: TranscriptSegment, speaker: str | None) -> str | None:
+    """저장할 edited_speaker. AI 결과와 같거나 None이면 수정 없음(None)"""
+    new = speaker if speaker and speaker != segment.speaker else None
+    if new is not None and not new.startswith("SPEAKER_"):
+        raise HTTPException(status_code=422, detail="화자 이름표가 올바르지 않습니다")
+    return new
+
+
+def _apply_speaker(db: AsyncSession, segment: TranscriptSegment, new: str | None) -> bool:
+    if new == segment.edited_speaker:
+        return False
+    _log_edit(db, segment.transcript_id, segment.id, segment.edited_speaker or segment.speaker or "",
+              new or segment.speaker or "", "speaker", "AI 화자로 되돌림" if new is None else None)
+    segment.edited_speaker = new
+    return True
 
 
 @router.patch("/segments/{segment_id}", response_model=SegmentEditResponse)
@@ -59,27 +100,7 @@ async def edit_segment(segment_id: str, body: SegmentEditRequest, db: AsyncSessi
     if not segment:
         raise HTTPException(status_code=404, detail=f"Segment not found: {segment_id}")
 
-    new_text = "" if body.no_speech else body.edited_text.strip()
-    if not new_text and not body.no_speech:
-        raise HTTPException(status_code=422, detail="빈 텍스트로는 저장할 수 없습니다")
-
-    previous = segment.edited_text if segment.is_edited else segment.original_text
-    if new_text == previous:
-        pass  # 바뀐 것이 없으면 기록하지 않음
-    else:
-        reverted = new_text == segment.original_text
-        db.add(TranscriptEdit(
-            id=str(uuid.uuid4()),
-            segment_id=segment.id,
-            original_text=previous,
-            edited_text=new_text,
-            edit_type="text",
-            edited_by="user",
-            edited_at=datetime.now(),
-            notes="AI 원문으로 되돌림" if reverted else "말소리 없음" if body.no_speech else None,
-        ))
-        segment.edited_text = None if reverted else new_text
-        segment.is_edited = not reverted
+    _apply_text(db, segment, _clean_text(body.edited_text, body.no_speech), body.no_speech)
     segment.reviewed_at = datetime.now()
     await db.commit()
 
@@ -146,9 +167,11 @@ async def _review_state(transcript_id: str, db: AsyncSession) -> ReviewState:
     )
 
 
-def _log_edit(db: AsyncSession, target_id: str, before: str, after: str, edit_type: str, notes: str | None = None) -> None:
+def _log_edit(db: AsyncSession, transcript_id: str, target_id: str, before: str, after: str, edit_type: str,
+              notes: str | None = None) -> None:
     db.add(TranscriptEdit(
-        id=str(uuid.uuid4()), segment_id=target_id, original_text=before, edited_text=after,
+        id=str(uuid.uuid4()), segment_id=target_id, transcript_id=transcript_id,
+        original_text=before, edited_text=after,
         edit_type=edit_type, edited_by="user", edited_at=datetime.now(), notes=notes,
     ))
 
@@ -201,7 +224,7 @@ async def add_utterance(transcript_id: str, body: UtteranceIn, db: AsyncSession 
     utterance = AddedUtterance(id=str(uuid.uuid4()), transcript_id=transcript_id,
                                start_time=body.start, end_time=body.end, text=text)
     db.add(utterance)
-    _log_edit(db, utterance.id, "", text, "add")
+    _log_edit(db, transcript_id, utterance.id, "", text, "add")
     await db.commit()
     return await _review_state(transcript_id, db)
 
@@ -214,9 +237,9 @@ async def update_utterance(utterance_id: str, body: UtteranceIn, db: AsyncSessio
     _, duration = await _get_transcript(utterance.transcript_id, db)
     text = _check_utterance(body, duration)
     if text != utterance.text:
-        _log_edit(db, utterance.id, utterance.text, text, "text")
+        _log_edit(db, utterance.transcript_id, utterance.id, utterance.text, text, "text")
     if (body.start, body.end) != (utterance.start_time, utterance.end_time):
-        _log_edit(db, utterance.id, f"{utterance.start_time:.2f}-{utterance.end_time:.2f}",
+        _log_edit(db, utterance.transcript_id, utterance.id, f"{utterance.start_time:.2f}-{utterance.end_time:.2f}",
                   f"{body.start:.2f}-{body.end:.2f}", "timing")
     utterance.start_time, utterance.end_time, utterance.text = body.start, body.end, text
     utterance.updated_at = datetime.now()
@@ -231,7 +254,7 @@ async def delete_utterance(utterance_id: str, db: AsyncSession = Depends(get_db)
     if not utterance:
         raise HTTPException(status_code=404, detail=f"Utterance not found: {utterance_id}")
     transcript_id = utterance.transcript_id
-    _log_edit(db, utterance.id, utterance.text, "", "delete")
+    _log_edit(db, transcript_id, utterance.id, utterance.text, "", "delete")
     await db.execute(delete(AddedUtterance).where(AddedUtterance.id == utterance_id))
     await db.commit()
     return await _review_state(transcript_id, db)
@@ -260,7 +283,7 @@ async def reference_from_transcript(
     if reference and reference.text != text:
         if not body.overwrite:
             raise HTTPException(status_code=409, detail="이미 저장된 정답 텍스트가 있습니다")
-        _log_edit(db, transcript.audio_file_id, reference.text, text, "reference", "수정본으로 정답 교체")
+        _log_edit(db, transcript_id, transcript.audio_file_id, reference.text, text, "reference", "수정본으로 정답 교체")
     if reference:
         reference.text = text
         reference.source_transcript_id = transcript_id
@@ -272,50 +295,145 @@ async def reference_from_transcript(
     return await _review_state(transcript_id, db)
 
 
-@router.get("/{file_id}/history", response_model=list[TranscriptHistory])
-async def get_transcript_history(file_id: str):
-    """Get edit history for a transcript"""
-    return [
-        TranscriptHistory(
-            timestamp=datetime.now(),
-            segment_index=1,
-            original_text="안녕하세요 이것은 테스트 음성입니다",
-            edited_text="안녕하세요, 이것은 테스트 음성입니다.",
-            editor="user",
-        )
-    ]
+# ---------------------------------------------------------------------------
+# 편집 기록, 여러 구간 한꺼번에 고치기, 내보내기 (2026-12-23, Phase 1 더미 대체)
+# ---------------------------------------------------------------------------
 
-
-@router.patch("/{file_id}")
-async def update_transcript(file_id: str, update: TranscriptUpdate):
-    """Update transcript segments or metadata"""
-    return {
-        "status": "updated",
-        "file_id": file_id,
-        "segments_updated": len(update.segments) if update.segments else 0,
-    }
-
-
-@router.post("/{file_id}/export")
-async def export_transcript(file_id: str, export_config: TranscriptExport):
+@router.get("/{transcript_id}/history", response_model=list[EditHistoryEntry])
+async def get_edit_history(transcript_id: str, db: AsyncSession = Depends(get_db)):
     """
-    Export transcript in specified format
-
-    Phase 1: Returns simple text format
+    이 전사에서 고친 기록을 오래된 것부터. 지운 말의 기록도 남아 있다.
+    transcript_id 칸이 생기기 전의 정답 교체 기록은 어느 전사에서 했는지 몰라 이 녹음의 모든 전사에 보인다.
     """
-    if export_config.format == "txt":
-        content = """[SPEAKER_00] 0.0 - 3.5
-안녕하세요 이것은 테스트 음성입니다
+    transcript, _ = await _get_transcript(transcript_id, db)
+    rows = (await db.execute(
+        select(TranscriptEdit).where(
+            (TranscriptEdit.transcript_id == transcript_id)
+            | ((TranscriptEdit.transcript_id.is_(None)) & (TranscriptEdit.edit_type == "reference")
+               & (TranscriptEdit.segment_id == transcript.audio_file_id))
+        ).order_by(TranscriptEdit.edited_at, TranscriptEdit.id)
+    )).scalars().all()
+    segments = {s.id: s for s in await _segments(transcript_id, db)}
+    utterances = {u.id: u for u in await _added(transcript_id, db)}
 
-[SPEAKER_00] 3.5 - 7.2
-음성 인식 시스템이 정상적으로 작동하고 있습니다
+    out = []
+    for e in rows:
+        seg, utt = segments.get(e.segment_id), utterances.get(e.segment_id)
+        if e.edit_type == "reference":
+            target = "reference"
+        elif seg:
+            target = "segment"
+        elif e.segment_id == transcript_id:
+            target = "speakers"
+        else:
+            target = "utterance"  # 지운 말이면 utt가 None
+        span = seg and (seg.start_time, seg.end_time) or utt and (utt.start_time, utt.end_time) or (None, None)
+        out.append(EditHistoryEntry(
+            id=e.id, edited_at=e.edited_at, edit_type=e.edit_type, target=target, target_id=e.segment_id,
+            segment_index=seg.segment_index if seg else None, start=span[0], end=span[1],
+            before=e.original_text, after=e.edited_text, edited_by=e.edited_by, notes=e.notes,
+        ))
+    return out
 
-[SPEAKER_01] 8.0 - 11.5
-저음질 환경에서도 견고한 인식을 목표로 합니다
-"""
-        return PlainTextResponse(content=content)
 
-    return {"status": "exported", "format": export_config.format, "file_id": file_id}
+@router.patch("/{transcript_id}", response_model=TranscriptBulkEditOut)
+async def bulk_edit_segments(transcript_id: str, body: TranscriptBulkEditIn, db: AsyncSession = Depends(get_db)):
+    """
+    여러 구간의 글·화자를 한꺼번에 고친다. 규칙은 구간 하나 고치기와 같다 (AI 원문 보존, 모두 기록).
+    전부 검사한 뒤 적용하므로 하나라도 잘못되면 아무것도 바뀌지 않는다.
+    한꺼번에 고친다고 사람이 들었다는 뜻은 아니므로 '확인함'으로 표시하지 않는다.
+    """
+    await _get_transcript(transcript_id, db)
+    segments = {s.id: s for s in await _segments(transcript_id, db)}
+    ids = [item.segment_id for item in body.segments]
+    if len(set(ids)) != len(ids):
+        raise HTTPException(status_code=422, detail="같은 구간이 두 번 들어 있습니다")
+    missing = [i for i in ids if i not in segments]
+    if missing:
+        raise HTTPException(status_code=404, detail=f"이 전사의 구간이 아닙니다: {', '.join(missing[:5])}")
+
+    plan = []
+    for item in body.segments:
+        seg = segments[item.segment_id]
+        text = None
+        if item.no_speech or item.edited_text is not None:
+            text = _clean_text(item.edited_text or "", item.no_speech)
+        set_speaker = "speaker" in item.model_fields_set  # 보내지 않음 = 그대로, null = AI 화자로
+        speaker = _check_speaker(seg, item.speaker) if set_speaker else None
+        plan.append((seg, text, item.no_speech, set_speaker, speaker))
+
+    changed = logged = 0
+    for seg, text, no_speech, set_speaker, speaker in plan:
+        text_changed = text is not None and _apply_text(db, seg, text, no_speech)
+        speaker_changed = set_speaker and _apply_speaker(db, seg, speaker)
+        changed += text_changed or speaker_changed
+        logged += text_changed + speaker_changed  # 바뀐 것마다 기록 한 건
+    await db.commit()
+    return TranscriptBulkEditOut(transcript_id=transcript_id, segments_changed=changed, edits_logged=logged)
+
+
+async def _export_data(transcript_id: str, db: AsyncSession) -> tuple[exporter.ExportMeta, list[exporter.ExportItem], str]:
+    transcript, _ = await _get_transcript(transcript_id, db)
+    audio = await db.get(AudioFile, transcript.audio_file_id)
+    state = await _review_state(transcript_id, db)
+    reviewed = set(state.reviewed_segment_ids)
+    names = transcript.speaker_names or {}
+
+    items = []
+    for s in await _segments(transcript_id, db):
+        status = exporter.segment_status(s.is_edited, s.edited_text, s.id in reviewed)
+        speaker = s.edited_speaker or s.speaker
+        items.append(exporter.ExportItem(
+            id=s.id, kind="segment", start=s.start_time, end=s.end_time,
+            speaker=speaker, ai_speaker=s.speaker, speaker_name=names.get(speaker) if speaker else None,
+            text=(s.edited_text or "") if s.is_edited else s.original_text, original_text=s.original_text,
+            status=status,
+            confidence=exporter.mean_word_confidence(s.words) if status in ("reviewed", "unreviewed") else None,
+        ))
+    for u in await _added(transcript_id, db):
+        items.append(exporter.ExportItem(
+            id=u.id, kind="added", start=u.start_time, end=u.end_time, speaker=None, ai_speaker=None, speaker_name=None,
+            text=u.text, original_text=None, status="added", confidence=None,
+        ))
+
+    filename = audio.filename if audio else transcript_id
+    meta = exporter.ExportMeta(
+        transcript_id=transcript_id, filename=filename, created_at=transcript.created_at,
+        model_name=transcript.model_name, model_version=transcript.model_version, language=transcript.language,
+        review_done=state.done, review_total=state.total,
+        unreviewed_gaps=sum(not g.reviewed for g in state.gaps), speaker_names=dict(names),
+    )
+    return meta, items, filename
+
+
+MEDIA_TYPES = {"txt": "text/plain", "srt": "application/x-subrip", "vtt": "text/vtt", "json": "application/json"}
+
+
+@router.post("/{transcript_id}/export")
+async def export_transcript(transcript_id: str, config: TranscriptExport, db: AsyncSession = Depends(get_db)):
+    """
+    전사를 파일로 내보낸다. 수정본을 우선 쓰고, 사람이 확인하지 않은 AI 문장은 [미확인]으로 남긴다.
+    json은 AI 원문, 상태, 신뢰도를 모두 담는다.
+    """
+    meta, items, filename = await _export_data(transcript_id, db)
+    opts = dict(include_speakers=config.include_speakers, include_confidence=config.include_confidence,
+                mark_status=config.mark_status)
+    if config.format == "txt":
+        content = exporter.to_txt(meta, items, include_timestamps=config.include_timestamps, **opts)
+    elif config.format == "srt":
+        content = exporter.to_srt(meta, items, **opts)
+    elif config.format == "vtt":
+        content = exporter.to_vtt(meta, items, **opts)
+    else:
+        content = exporter.to_json(meta, items)
+
+    stem = filename.rsplit(".", 1)[0] if "." in filename else filename
+    name = f"{stem}.{config.format}"
+    return Response(
+        content=content, media_type=f"{MEDIA_TYPES[config.format]}; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename=\"transcript.{config.format}\"; "
+                                        f"filename*=UTF-8''{quote(name)}"},
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -340,7 +458,7 @@ async def put_speaker_names(transcript_id: str, body: SpeakerNamesIn, db: AsyncS
             after.pop(label, None)
     if after != before:
         t.speaker_names = after
-        _log_edit(db, transcript_id, json.dumps(before, ensure_ascii=False), json.dumps(after, ensure_ascii=False),
+        _log_edit(db, transcript_id, transcript_id, json.dumps(before, ensure_ascii=False), json.dumps(after, ensure_ascii=False),
                   "speaker", "화자 이름")
         await db.commit()
     return {"speaker_names": after}
@@ -352,12 +470,6 @@ async def put_segment_speaker(segment_id: str, body: SegmentSpeakerIn, db: Async
     seg = await db.get(TranscriptSegment, segment_id)
     if not seg:
         raise HTTPException(status_code=404, detail=f"Segment not found: {segment_id}")
-    new = body.speaker if body.speaker and body.speaker != seg.speaker else None
-    if new is not None and not new.startswith("SPEAKER_"):
-        raise HTTPException(status_code=422, detail="화자 이름표가 올바르지 않습니다")
-    if new != seg.edited_speaker:
-        _log_edit(db, seg.id, seg.edited_speaker or seg.speaker or "", new or seg.speaker or "", "speaker",
-                  "AI 화자로 되돌림" if new is None else None)
-        seg.edited_speaker = new
+    if _apply_speaker(db, seg, _check_speaker(seg, body.speaker)):
         await db.commit()
     return {"segment_id": seg.id, "speaker": seg.speaker, "edited_speaker": seg.edited_speaker}

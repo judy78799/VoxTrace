@@ -208,7 +208,10 @@ class TranscriptEdit(Base):
     __tablename__ = "transcript_edits"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    # 고친 대상의 id: 세그먼트, 직접 추가한 말, 전사(화자 이름), 녹음(정답 텍스트) 중 하나
     segment_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    # 어느 전사에서 고쳤는지 (2026-12-23). 추가했다가 지운 말은 원래 행이 없어 이것으로만 찾을 수 있다
+    transcript_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True, index=True)
 
     # Edit details
     original_text: Mapped[str] = mapped_column(Text, nullable=False)

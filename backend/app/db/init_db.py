@@ -49,7 +49,26 @@ ADDED_COLUMNS: dict[str, list[tuple[str, str]]] = {
     "reference_texts": [
         ("source_transcript_id", "VARCHAR(36)"),  # 2026-12-17
     ],
+    "transcript_edits": [
+        ("transcript_id", "VARCHAR(36)"),  # 2026-12-23
+    ],
 }
+
+# transcript_id 칸이 생기기 전 편집 기록을 대상 id로 되짚어 채운다. 정답 텍스트 교체 기록은
+# 녹음 단위라 어느 전사에서 했는지 알 수 없어 비워 둔다 (지운 말도 원래 행이 없으면 비워 둔다)
+BACKFILL_EDIT_TRANSCRIPT = """
+UPDATE transcript_edits SET transcript_id = COALESCE(
+    (SELECT s.transcript_id FROM transcript_segments s WHERE s.id = transcript_edits.segment_id),
+    (SELECT u.transcript_id FROM added_utterances u WHERE u.id = transcript_edits.segment_id),
+    (SELECT t.id FROM transcripts t WHERE t.id = transcript_edits.segment_id)
+) WHERE transcript_id IS NULL AND edit_type != 'reference'
+"""
+
+
+def _backfill_edit_transcripts(conn) -> int:
+    # 예전 DB에는 create_all이 색인을 만들지 않으므로 직접 만든다 (새 DB에서는 이미 있음)
+    conn.execute(text("CREATE INDEX IF NOT EXISTS ix_transcript_edits_transcript_id ON transcript_edits (transcript_id)"))
+    return conn.execute(text(BACKFILL_EDIT_TRANSCRIPT)).rowcount
 
 
 def _add_missing_columns(conn) -> list[str]:
@@ -97,9 +116,12 @@ async def init_db():
         # 존재하지 않는 테이블만 생성 (기존 데이터 보존)
         await conn.run_sync(Base.metadata.create_all)
         added = await conn.run_sync(_add_missing_columns)
+        backfilled = await conn.run_sync(_backfill_edit_transcripts)
 
     if added:
         print(f"🔧 컬럼 추가: {', '.join(added)}")
+    if backfilled:
+        print(f"🔧 편집 기록 {backfilled}건에 전사 id 채움")
     print("\n✅ 데이터베이스 준비 완료! (기존 데이터 보존됨)")
     print(f"   SQLite DB: {db_dir / 'voxtrace.db'}")
     print("\n확인된 테이블:")

@@ -3,42 +3,55 @@ Transcript Management Schemas
 """
 
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
 
-class TranscriptSegmentUpdate(BaseModel):
-    """Update a transcript segment"""
+class SegmentBulkEdit(BaseModel):
+    """여러 구간 한꺼번에 고치기의 한 줄. 보낸 항목만 바뀐다"""
 
-    text: str
-    speaker: Optional[str] = None
+    segment_id: str
+    edited_text: Optional[str] = Field(None, max_length=10000)  # None = 글은 그대로. AI 원문을 보내면 되돌림
+    no_speech: bool = False  # 말소리가 없는데 AI가 지어낸 구간 (edited_text는 무시)
+    speaker: Optional[str] = Field(None, max_length=50)  # 보내면 적용, null을 보내면 AI 화자로 되돌림
 
 
-class TranscriptUpdate(BaseModel):
-    """Update transcript metadata or segments"""
+class TranscriptBulkEditIn(BaseModel):
+    segments: list[SegmentBulkEdit] = Field(..., min_length=1, max_length=5000)
 
-    segments: Optional[list[TranscriptSegmentUpdate]] = None
+
+class TranscriptBulkEditOut(BaseModel):
+    transcript_id: str
+    segments_changed: int
+    edits_logged: int
+
+
+class EditHistoryEntry(BaseModel):
+    """편집 기록 한 건 (transcript_edits)"""
+
+    id: str
+    edited_at: datetime
+    edit_type: str  # text, speaker, timing, add, delete, reference
+    target: Literal["segment", "utterance", "speakers", "reference"]
+    target_id: str
+    segment_index: Optional[int] = None  # 대상이 AI 구간일 때
+    start: Optional[float] = None  # 대상의 지금 시각 (지운 말은 None)
+    end: Optional[float] = None
+    before: str
+    after: str
+    edited_by: str
     notes: Optional[str] = None
 
 
-class TranscriptHistory(BaseModel):
-    """Transcript edit history entry"""
-
-    timestamp: datetime
-    segment_index: int
-    original_text: str
-    edited_text: str
-    editor: str = "user"
-
-
 class TranscriptExport(BaseModel):
-    """Export format options"""
+    """내보내기 옵션. json은 옵션과 상관없이 모든 정보를 담는다"""
 
-    format: str = Field(..., pattern="^(txt|srt|vtt|json)$")
-    include_timestamps: bool = True
+    format: Literal["txt", "srt", "vtt", "json"]
+    include_timestamps: bool = True  # txt만 (srt, vtt는 시각이 필수)
     include_speakers: bool = True
     include_confidence: bool = False
+    mark_status: bool = True  # [미확인] [수정됨] [직접 추가] 표시
 
 
 class SegmentEditRequest(BaseModel):

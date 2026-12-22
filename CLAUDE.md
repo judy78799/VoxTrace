@@ -81,11 +81,13 @@ VoxTrace/
 - 겹치는 음성 처리
 - 화자 이름 지정 (AI 결과는 그대로 두고 사용자 수정을 따로 저장)
 
-### Phase 5: 사용자 편집 ✅ (내보내기 제외)
+### Phase 5: 사용자 편집 ✅
 - 전사 편집기 UI, 검토 표시, 빠진 발화 추가
 - 편집 이력 추적 (`PATCH /api/transcripts/segments/{id}` → `transcript_edits`)
 - 신뢰도 시각화 (단어 단위)
-- ⚠️ 내보내기(txt, srt, vtt, json), `GET /{file_id}/history`, `PATCH /{file_id}`는 **Phase 1 더미 응답 그대로**
+- 내보내기 (txt, srt, vtt, json): `POST /api/transcripts/{id}/export`. 확인하지 않은 AI 문장은 [미확인]으로 표시
+- 편집 기록 조회 `GET /{id}/history`, 여러 구간 한꺼번에 고치기 `PATCH /{id}`
+- 화면에는 아직 내보내기·편집 기록 보기가 없음 (API만)
 
 ### Phase 6: 음성 개선 🚧 (잡음 제거만)
 **기준선 확립 후에만 진행**
@@ -215,7 +217,7 @@ evaluations         → CER/WER 지표
 
 ## 다음 단계
 
-1. 내보내기(txt, srt, vtt, json)와 편집 이력 조회 API를 실제로 구현 (지금은 더미)
+1. 화면에 내보내기 버튼과 편집 기록 보기 붙이기 (API는 2026-12-23 구현)
 2. noisereduce 효과 측정 (DeepFilterNet과 같은 전처리 비교 방식으로)
 3. 정답 있는 녹음을 늘려 CER 21% 결과가 다른 녹음에도 맞는지 확인
 4. MLX Whisper vs faster-whisper 비교
