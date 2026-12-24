@@ -1,7 +1,8 @@
 """
 음성 개선 (잡음 제거)
 
-- noisereduce: 스펙트럼 감산 (정상 잡음용, 원본 샘플레이트). 기본
+- noisereduce: 스펙트럼 감산 (정상 잡음용, 원본 샘플레이트). 기본 엔진이지만 비교 실험에서 말소리까지 깎아
+  CER을 크게 올림 (docs/2026-12-23-noisereduce-experiment.md). 잡음 제거 기능 자체가 기본 꺼짐
 - deepfilternet: DeepFilterNet3 (딥러닝, 48kHz). 비교 실험에서 CER을 크게 올림
   (docs/2026-12-19-preprocessing-ab-experiment.md)
 

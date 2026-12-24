@@ -6,6 +6,8 @@
     B 음량 보정      ffmpeg dynaudnorm (DYNAUDNORM)
     C 음성 향상      DeepFilterNet3 (app.models.enhancement, 앱과 같은 30초 단위 처리)
     D 향상 → 보정    C 결과에 B와 같은 dynaudnorm
+    E 잡음 제거      noisereduce (앱의 enhance_audio를 그대로 호출: 원본 샘플레이트, 16비트 저장) (2026-12-23 추가)
+  --conditions 로 돌릴 조건을 고른다 (A는 항상 포함).
   전처리는 파일 전체에 한 번 적용한 뒤 같은 시간 구간을 잘라 쓴다 (보정·향상은 앞뒤 맥락에 따라 달라지므로).
 
 두 문제를 따로 본다
@@ -30,7 +32,7 @@
 
 사용법 (backend/ 에서):
     poetry run python -m app.evaluation.preprocessing_ab \\
-        --case <file_id> <바탕 transcript_id> --case ... [--per-group 15] [--repeats 3]
+        --case <file_id> <바탕 transcript_id> --case ... [--per-group 15] [--repeats 3] [--conditions A E]
 """
 
 from __future__ import annotations
@@ -53,8 +55,10 @@ import numpy as np
 from app.evaluation.error_analysis import FRAME, SAMPLE_RATE, align_reference, frame_power, span_text
 from app.evaluation.metrics import calculate_cer, calculate_swer, calculate_wer, normalize_for_cer
 
-CONDITIONS = ["A", "B", "C", "D"]
-CONDITION_NAMES = {"A2": "원본 다시 (실행 간 흔들림)", "A": "원본", "B": "음량 보정 (dynaudnorm)", "C": "음성 향상 (DeepFilterNet)", "D": "향상 → 보정"}
+ALL_CONDITIONS = ["A", "B", "C", "D", "E"]
+CONDITION_NAMES = {"A2": "원본 다시 (실행 간 흔들림)", "A": "원본", "B": "음량 보정 (dynaudnorm)", "C": "음성 향상 (DeepFilterNet)",
+                   "D": "향상 → 보정", "E": "잡음 제거 (noisereduce)"}
+NEEDS_DF = {"C", "D"}
 # ffmpeg 기본값을 그대로 명시 (프레임 500ms, 가우스 창 31프레임, 목표 피크 0.95, 최대 증폭 10배)
 DYNAUDNORM = "dynaudnorm=f=500:g=31:p=0.95:m=10"
 WORK_SR = 48000  # DeepFilterNet 입력. 네 조건 모두 같은 48kHz 모노에서 출발
@@ -221,14 +225,14 @@ def ffmpeg(args: list[str]) -> None:
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", *args], check=True)
 
 
-def prepare_conditions(case: Case, out_dir: Path, enhancer) -> dict[str, dict[str, Any]]:
+async def prepare_conditions(case: Case, out_dir: Path, enhancer, conditions: list[str]) -> dict[str, dict[str, Any]]:
     import soundfile as sf
 
     from app.utils.audio import load_audio_mono
 
     base = out_dir / "audio" / case.file_id[:8]
     base.parent.mkdir(parents=True, exist_ok=True)
-    paths = {c: Path(f"{base}_{c}.wav") for c in CONDITIONS}
+    paths = {c: Path(f"{base}_{c}.wav") for c in conditions}
     assert all(p.resolve() != Path(case.original_path).resolve() for p in paths.values())
     info: dict[str, dict[str, Any]] = {}
 
@@ -237,17 +241,28 @@ def prepare_conditions(case: Case, out_dir: Path, enhancer) -> dict[str, dict[st
     sf.write(paths["A"], audio48, WORK_SR, subtype="FLOAT")
     info["A"] = {"seconds": round(time.time() - t0, 2)}
 
-    t0 = time.time()
-    ffmpeg(["-i", str(paths["A"]), "-af", DYNAUDNORM, "-c:a", "pcm_f32le", str(paths["B"])])
-    info["B"] = {"seconds": round(time.time() - t0, 2)}
+    if "B" in paths:
+        t0 = time.time()
+        ffmpeg(["-i", str(paths["A"]), "-af", DYNAUDNORM, "-c:a", "pcm_f32le", str(paths["B"])])
+        info["B"] = {"seconds": round(time.time() - t0, 2)}
 
-    t0 = time.time()
-    sf.write(paths["C"], enhancer._run_deepfilternet(audio48), WORK_SR, subtype="FLOAT")
-    info["C"] = {"seconds": round(time.time() - t0, 2)}
+    if "C" in paths or "D" in paths:
+        t0 = time.time()
+        df_path = paths.get("C") or Path(f"{base}_C.wav")
+        sf.write(df_path, enhancer._run_deepfilternet(audio48), WORK_SR, subtype="FLOAT")
+        info["C"] = {"seconds": round(time.time() - t0, 2)}
+        if "D" in paths:
+            t0 = time.time()
+            ffmpeg(["-i", str(df_path), "-af", DYNAUDNORM, "-c:a", "pcm_f32le", str(paths["D"])])
+            info["D"] = {"seconds": round(info["C"]["seconds"] + time.time() - t0, 2)}
 
-    t0 = time.time()
-    ffmpeg(["-i", str(paths["C"]), "-af", DYNAUDNORM, "-c:a", "pcm_f32le", str(paths["D"])])
-    info["D"] = {"seconds": round(info["C"]["seconds"] + time.time() - t0, 2)}
+    if "E" in paths:
+        # 앱과 같은 경로: 원본 샘플레이트로 noisereduce → 16비트 wav. 그 파일을 다른 조건처럼 48kHz로 맞춘다
+        native = Path(f"{base}_E_native.wav")
+        result = await enhancer.enhance_audio(case.original_path, str(native), "noisereduce")
+        sf.write(paths["E"], load_audio_mono(str(native), WORK_SR), WORK_SR, subtype="FLOAT")
+        info["E"] = {"seconds": round(result.processing_time, 2), "sample_rate": result.sample_rate,
+                     "params": result.params, "version": result.model_version}
 
     case.audio = paths
     return info
@@ -359,17 +374,20 @@ def mode_table(title: str, windows: list[Window], runs: dict[str, list[list[Scor
     return lines
 
 
-def write_summary(out_dir: Path, meta: dict, windows: list[Window], clip_runs, pipe_runs, file_cer, acoustics) -> Path:
+def write_summary(out_dir: Path, meta: dict, windows: list[Window], clip_runs, pipe_runs, file_cer, acoustics,
+                  conditions: list[str]) -> Path:
     L = [w for w in windows if w.group == "L"]
     U = [w for w in windows if w.group == "U"]
     lines = [
-        "# 전처리 A/B/C/D 비교 (자동 생성)", "",
+        f"# 전처리 {'/'.join(conditions)} 비교 (자동 생성)", "",
         "숫자와 구간 위치만 담는다. 전사·정답 텍스트는 같은 폴더의 clips.json (git 제외).", "",
         "## 설정", "",
         f"- 녹음: {', '.join(f'`{c[0][:8]}` (바탕 전사 `{c[1][:8]}`)' for c in meta['cases'])}",
         f"- Whisper: `{meta['hf_repo']}` (mlx-whisper {meta['mlx_whisper']}), 디코딩 `{meta['decode_options']}`, 용어 목록 없음",
-        f"- B·D 음량 보정: ffmpeg `{DYNAUDNORM}` (ffmpeg {meta['ffmpeg']})",
-        f"- C·D 음성 향상: {meta['df']}",
+        f"- 조건: {', '.join(f'{c} {CONDITION_NAMES[c]}' for c in conditions)}",
+        *([f"- B·D 음량 보정: ffmpeg `{DYNAUDNORM}` (ffmpeg {meta['ffmpeg']})"] if {"B", "D"} & set(conditions) else []),
+        *([f"- C·D 음성 향상: {meta['df']}"] if NEEDS_DF & set(conditions) else []),
+        *([f"- E 잡음 제거: {meta['nr']}"] if "E" in conditions else []),
         f"- 전처리는 {WORK_SR // 1000}kHz 모노로 파일 전체에 적용 → 같은 구간을 잘라 16kHz로 Whisper에 넣음",
         f"- 구간 방식 반복 {meta['repeats']}회 (Whisper 온도 대체 샘플링 때문에 실행마다 다를 수 있음)",
         f"- 실행 시각 {meta['started']}, 소요 {meta['elapsed_min']:.0f}분", "",
@@ -396,7 +414,7 @@ def write_summary(out_dir: Path, meta: dict, windows: list[Window], clip_runs, p
         lines.append("")
     lines += ["## 전처리 뒤 구간 음향", "", "구간 방식에 넣은 조각 기준 평균. 음량은 dBFS, STOI·PESQ는 SQUIM 추정치.", "",
               "| 조건 | L 발화 음량 | L 추정 STOI | U 발화 음량 | U 추정 STOI | U 추정 PESQ |", "|---|---|---|---|---|---|"]
-    for c in CONDITIONS:
+    for c in conditions:
         a = acoustics[c]
         lines.append(f"| {c} | {a['L_level']:.1f} | {a['L_stoi']:.2f} | {a['U_level']:.1f} | {a['U_stoi']:.2f} | {a['U_pesq']:.2f} |")
     path = out_dir / "summary.md"
@@ -409,7 +427,7 @@ def write_summary(out_dir: Path, meta: dict, windows: list[Window], clip_runs, p
 async def main_async(args) -> None:
     from app.evaluation.perceptual_quality import load_squim, squim_scores
     from app.models.asr import DECODE_OPTIONS, ASRModel
-    from app.models.enhancement import DF_PARAMS, EnhancementModel
+    from app.models.enhancement import DF_PARAMS, NR_PARAMS, EnhancementModel
     from app.models.vad import VADModel
     from app.utils.audio import load_audio_16k_mono
 
@@ -420,15 +438,18 @@ async def main_async(args) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(f"file:{Path(args.db).resolve()}?mode=ro", uri=True)
 
+    conditions = ["A"] + [c for c in ALL_CONDITIONS if c != "A" and c in args.conditions]
+
     # 1. 전처리
     enhancer = EnhancementModel()
-    await enhancer.load()
+    if NEEDS_DF & set(conditions):
+        await enhancer.load()
     cases: list[Case] = []
     prep = {}
     for file_id, transcript_id in args.case:
         case, segs = load_case(db, file_id, transcript_id)
-        print(f"▶️  {case.file_id[:8]}: 전처리 A/B/C/D")
-        prep[case.file_id[:8]] = prepare_conditions(case, out_dir, enhancer)
+        print(f"▶️  {case.file_id[:8]}: 전처리 {'/'.join(conditions)}")
+        prep[case.file_id[:8]] = await prepare_conditions(case, out_dir, enhancer, conditions)
         case.duration = len(load_audio_16k_mono(str(case.audio["A"]))) / SAMPLE_RATE
         cases.append(case)
         case._segs = segs  # type: ignore[attr-defined]
@@ -455,7 +476,7 @@ async def main_async(args) -> None:
         return audio16[w.file_id][c][int(w.lo * SAMPLE_RATE): int(w.hi * SAMPLE_RATE)]
 
     acoustics = {}
-    for c in CONDITIONS:
+    for c in conditions:
         stats = {}
         for g in ("L", "U"):
             pieces = [audio16[w.file_id][c][int(w.start * SAMPLE_RATE): int(w.end * SAMPLE_RATE)] for w in windows if w.group == g]
@@ -470,9 +491,9 @@ async def main_async(args) -> None:
     # 3. 구간 방식
     asr = ASRModel()
     await asr.load()
-    clip_runs: dict[str, list[list[Score]]] = {c: [] for c in CONDITIONS}
+    clip_runs: dict[str, list[list[Score]]] = {c: [] for c in conditions}
     for rep in range(args.repeats):
-        for c in CONDITIONS:
+        for c in conditions:
             t0 = time.time()
             clip_runs[c].append([score(w.reference, whisper_clip(clip(c, w), asr.hf_repo)) for w in windows])
             print(f"   구간 방식 {rep + 1}/{args.repeats} {c}: CER {pct(pooled(clip_runs[c][-1]))} ({time.time() - t0:.0f}초)")
@@ -482,7 +503,7 @@ async def main_async(args) -> None:
     file_cer: dict[str, dict[str, dict]] = {c.file_id: {} for c in cases}
     if not args.skip_pipeline:
         vad = VADModel()
-        for c in ["A", "A2", "B", "C", "D"]:
+        for c in ["A", "A2", *conditions[1:]]:
             cond = c[0]
             scores_by_window: dict[str, Score] = {}
             for case in cases:
@@ -503,6 +524,8 @@ async def main_async(args) -> None:
         "decode_options": {k: v for k, v in DECODE_OPTIONS.items() if k != "verbose"},
         "ffmpeg": subprocess.run(["ffmpeg", "-version"], capture_output=True, text=True).stdout.split()[2],
         "df": f"{DF_PARAMS['model']} (deepfilternet {df_version}), {json.dumps({k: v for k, v in DF_PARAMS.items() if k != 'model'})}",
+        "nr": f"noisereduce {pkg_version('noisereduce')}, {json.dumps(NR_PARAMS)}, 원본 샘플레이트에서 처리 후 16비트 저장 (앱과 같음)",
+        "conditions": conditions,
         "repeats": args.repeats,
         "started": datetime.fromtimestamp(started).strftime("%Y-%m-%d %H:%M"),
         "elapsed_min": (time.time() - started) / 60,
@@ -516,18 +539,20 @@ async def main_async(args) -> None:
         "file_cer": file_cer,
         "acoustics": acoustics,
     }, ensure_ascii=False, indent=1), encoding="utf-8")
-    summary = write_summary(out_dir, meta, windows, clip_runs, pipe_runs, file_cer, acoustics)
+    summary = write_summary(out_dir, meta, windows, clip_runs, pipe_runs, file_cer, acoustics, conditions)
     print(summary.read_text(encoding="utf-8"))
     print(f"📄 {summary}")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="전처리 A/B/C/D 비교 (어려운 발화 구간)")
+    parser = argparse.ArgumentParser(description="전처리 조건 비교 (어려운 발화 구간)")
     parser.add_argument("--case", nargs=2, action="append", required=True, metavar=("FILE_ID", "TRANSCRIPT_ID"),
                         help="녹음 ID와 구간을 정할 바탕 전사 ID (앞 8자 가능). 정답 텍스트가 있어야 함")
     parser.add_argument("--per-group", type=int, default=15, help="묶음(L·U)마다 구간 수")
     parser.add_argument("--repeats", type=int, default=3, help="구간 방식 반복 횟수")
     parser.add_argument("--skip-pipeline", action="store_true", help="파이프라인 방식 생략")
+    parser.add_argument("--conditions", nargs="+", default=["A", "B", "C", "D"], choices=ALL_CONDITIONS,
+                        help="돌릴 조건 (A는 항상 포함). E = noisereduce")
     parser.add_argument("--db", default="data/db/voxtrace.db")
     parser.add_argument("--out-dir")
     asyncio.run(main_async(parser.parse_args()))

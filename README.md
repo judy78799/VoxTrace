@@ -20,7 +20,7 @@
 Phase 1~5는 구현됐고, Phase 6(음성 개선)은 잡음 제거만 들어가 있습니다. 모델은 모두 처음 쓸 때 불러옵니다.
 
 - **ASR 성능:** 회의 녹음 1개에서 CER 21.0%. 목표(15% 미만)에는 아직 못 미칩니다 ([실험](docs/2026-12-13-asr-settings-experiment.md))
-- **잡음 제거:** DeepFilterNet은 정답이 있는 녹음 2개에서 CER을 29~60%p 올렸습니다. noisereduce는 아직 측정하지 않았습니다. 끄는 쪽이 가장 안전합니다 ([실험](docs/2026-12-19-preprocessing-ab-experiment.md))
+- **잡음 제거:** 정답이 있는 녹음 2개에서 두 엔진 모두 원본보다 나빴습니다. 파일 전체 CER이 noisereduce는 +20~48%p, DeepFilterNet은 +4~23%p. 기본으로 꺼져 있고 끄는 것을 권합니다 ([DeepFilterNet 실험](docs/2026-12-19-preprocessing-ab-experiment.md), [noisereduce 실험](docs/2026-12-23-noisereduce-experiment.md))
 - **아직 안 된 것:** 잔향 제거(WPE), faster-whisper와의 비교
 
 ## 빠른 시작

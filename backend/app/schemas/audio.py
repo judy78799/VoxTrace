@@ -36,7 +36,8 @@ class TranscriptionRequest(BaseModel):
     enable_vad: bool = True  # VAD 음성 조각별 독립 전사 (끄면 파일 전체를 한 번에 전사)
     enable_diarization: bool = True
     enable_enhancement: bool = False
-    # 기본 noisereduce: DeepFilterNet은 전처리 비교 실험에서 CER을 크게 올림 (docs/2026-12-19-preprocessing-ab-experiment.md)
+    # 기본 noisereduce. 두 엔진 모두 비교 실험에서 CER을 크게 올림 (docs/2026-12-19-…, docs/2026-12-23-noisereduce-experiment.md).
+    # 잡음 제거 자체는 enable_enhancement 기본 False
     enhancement_method: Literal["deepfilternet", "noisereduce"] = "noisereduce"
     enable_auto_filter: bool = False  # 의심 세그먼트 자동 필터링
     language: str = "ko"

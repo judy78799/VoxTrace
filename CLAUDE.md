@@ -92,8 +92,9 @@ VoxTrace/
 ### Phase 6: 음성 개선 🚧 (잡음 제거만)
 **기준선 확립 후에만 진행**
 - 잡음 제거: noisereduce(기본), DeepFilterNet3 (선택). 실패하면 다른 엔진으로 바꾸지 않고 원본으로 전사
-- A/B 테스트 결과: DeepFilterNet은 CER +29~60%p로 해로움, 음량 보정(dynaudnorm)은 차이 없음,
-  noisereduce는 미측정: docs/2026-12-19-preprocessing-ab-experiment.md
+- A/B 테스트 결과: DeepFilterNet은 CER +29~60%p로 해로움, 음량 보정(dynaudnorm)은 차이 없음
+  (docs/2026-12-19-preprocessing-ab-experiment.md). noisereduce(앱 설정)도 해로움: 파일 CER +20~48%p,
+  말소리까지 깎음 (docs/2026-12-23-noisereduce-experiment.md). 잡음 제거는 기본 꺼짐
 - WPE (잔향 제거): 미구현
 
 ### Phase 7: 평가 🚧
@@ -121,7 +122,7 @@ VoxTrace/
 | MLX Whisper `large-v3-turbo` | ASR | ✅ 사용 중 (faster-whisper 미측정) |
 | sherpa-onnx (pyannote seg + WeSpeaker) | 화자 분리 | ✅ 사용 중 |
 | Silero VAD | 음성 구간 탐지 | ✅ 사용 중 |
-| noisereduce | 잡음 제거 (기본) | ✅ 사용 중, 효과 미측정 |
+| noisereduce | 잡음 제거 (기본 엔진, 기능은 기본 꺼짐) | ✅ 들어 있음, 실험에서 해로움 |
 | DeepFilterNet3 | 잡음 제거 (선택) | ✅ 들어 있음, 실험에서 해로움 |
 | WPE | 잔향 제거 | 📋 미구현 |
 
@@ -217,10 +218,10 @@ evaluations         → CER/WER 지표
 
 ## 다음 단계
 
-1. noisereduce 효과 측정 (DeepFilterNet과 같은 전처리 비교 방식으로)
-2. 정답 있는 녹음을 늘려 CER 21% 결과가 다른 녹음에도 맞는지 확인
-3. MLX Whisper vs faster-whisper 비교
-4. WPE 잔향 제거
+1. 정답 있는 녹음을 늘려 CER 21% 결과가 다른 녹음에도 맞는지 확인
+2. MLX Whisper vs faster-whisper 비교
+3. WPE 잔향 제거
+4. (잡음이 많은 녹음의 정답이 생기면) 말 없는 구간을 잡음 표본으로 쓰는 noisereduce 다시 측정
 
 ---
 

@@ -9,7 +9,7 @@ import { ParticipantsInput } from './ParticipantsInput'
 
 export interface TranscribeOptions {
   enableEnhancement: boolean
-  /** 기본 noisereduce (DeepFilterNet은 비교 실험에서 해로웠음). 실패하면 다른 엔진으로 바꾸지 않고 원본으로 전사한다 */
+  /** 기본 noisereduce. 두 엔진 모두 비교 실험에서 원본보다 나빴다 (docs/2026-12-23-noisereduce-experiment.md). 실패하면 다른 엔진으로 바꾸지 않고 원본으로 전사한다 */
   enhancementMethod?: EnhancementMethod
   enableVad: boolean
   enableAutoFilter: boolean
@@ -213,10 +213,10 @@ export function EnhancementMethodSelect({ value, onChange }: { value: Enhancemen
     <label className="field field-inline enhancement-method">
       <span className="field-label">잡음 제거 엔진</span>
       <select value={value} onChange={(e) => onChange(e.target.value as EnhancementMethod)}>
-        <option value="noisereduce">noisereduce (스펙트럼 차감, 빠름)</option>
+        <option value="noisereduce">noisereduce (스펙트럼 차감, 빠름, 실험에서 원본보다 나빴음)</option>
         <option value="deepfilternet">DeepFilterNet3 (신경망, 실험에서 원본보다 나빴음)</option>
       </select>
-      <span className="field-hint">DeepFilterNet은 정답이 있는 녹음 2개에서 원본보다 CER이 29~60%p 나빴습니다 (작은 발화를 지우고 그 자리에 말을 지어냄). noisereduce는 아직 측정하지 않았습니다. 가장 안전한 쪽은 끄는 것입니다. 실패하면 다른 엔진으로 바꾸지 않고 원본으로 전사합니다.</span>
+      <span className="field-hint">정답이 있는 녹음 2개에서 두 엔진 모두 원본보다 나빴습니다. 파일 전체 CER이 noisereduce는 +20~48%p, DeepFilterNet은 +4~23%p 올랐습니다 (말소리까지 깎아 작은 발화가 사라지고 그 자리에 말을 지어냄). 끄는 것을 권합니다. 실패하면 다른 엔진으로 바꾸지 않고 원본으로 전사합니다.</span>
     </label>
   )
 }
