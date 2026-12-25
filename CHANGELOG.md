@@ -20,6 +20,10 @@ VoxTrace 프로젝트의 모든 중요한 변경사항은 이 문서에 기록�
   - '나중에'를 누르면 그 전사에서는 다시 묻지 않음. 왼쪽 화자 패널의 [화자 이름 맞추기]로 다시 열 수 있음
   - 참여자 이름을 받았는데 이름을 안 붙인 화자는 "화자 1 · 이름 전"으로 표시
   - 백엔드: `transcripts.participants_ordered` 컬럼, 전사 API·화자 정보·다시 전사 설정에 `participants_ordered`
+- **한 화자 구간만 다시 전사** (`backend/app/evaluation/speaker_retranscribe.py`, [기록](docs/2026-12-25-speaker-retranscribe-experiment.md))
+  - 대표 면담의 대표 쪽(150초, 정답 822자)에 설정 6가지 × 3회. 앱 설정(turbo, 파일 전체) CER 49.9%
+  - 가장 나은 large-v3 · 대표 말만도 47.6%(−2.3%p, 범위 겹침). 조각 8초·쉼 뒤 환각 억제 끔은 3회 중 1회씩 반복 환각으로 CER 100% 초과
+  - 앱 설정은 바꾸지 않음. 이 화자에게는 설정보다 검수 지원(후보 제안)이 현실적
 
 ### 2026-12-23
 
