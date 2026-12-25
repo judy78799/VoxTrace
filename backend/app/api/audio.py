@@ -349,6 +349,7 @@ async def transcribe_audio(
         initial_prompt=(request.initial_prompt or "").strip() or None,
         decode_options=build_decode_options(asr_result, vad_result) | {"diarization": diarization_params, "enhancement": enhancement_record},
         participants=participants or None,
+        participants_ordered=bool(participants) and request.participants_ordered,
         num_speakers=request.num_speakers,
         enhancement_enabled=request.enable_enhancement,
         processing_time=asr_result.processing_time,
@@ -589,6 +590,7 @@ def diarization_info(t: Transcript) -> DiarizationInfo:
         found_speakers=d.get("found_speakers") if d else None,
         num_speakers_requested=t.num_speakers,
         participants=t.participants or [],
+        participants_ordered=bool(t.participants_ordered),
         speaker_names=t.speaker_names or {},
         processing_time=d.get("processing_time") if d else None,
         error=d.get("error") if d else None,
@@ -620,6 +622,7 @@ async def transcribe_audio_stream(
     enhancement_method: str = Query("noisereduce", pattern="^(deepfilternet|noisereduce)$"),
     num_speakers: Optional[int] = Query(None, ge=1, le=10),
     participants: Annotated[list[str], Query(max_length=10)] = [],
+    participants_ordered: bool = False,
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -809,6 +812,7 @@ async def transcribe_audio_stream(
                 initial_prompt=(initial_prompt or "").strip() or None,
                 decode_options=build_decode_options(asr_result, vad_result) | {"diarization": diarization_params, "enhancement": enhancement_record},
                 participants=names or None,
+                participants_ordered=bool(names) and participants_ordered,
                 num_speakers=num_speakers,
                 enhancement_enabled=enable_enhancement,
                 processing_time=asr_result.processing_time,

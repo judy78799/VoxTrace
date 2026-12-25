@@ -15,11 +15,13 @@ interface Props {
   names: Record<string, string>
   onRename: (label: string, name: string) => Promise<void>
   onPlay: (segmentIndex: number) => void
+  /** 화자 이름 맞추기 창 열기 (참여자 이름이 있을 때만) */
+  onMatch?: () => void
 }
 
 const CUSTOM = '__custom__'
 
-export function SpeakerPanel({ info, labels, segments, names, onRename, onPlay }: Props) {
+export function SpeakerPanel({ info, labels, segments, names, onRename, onPlay, onMatch }: Props) {
   const [error, setError] = useState<string | null>(null)
   const [typing, setTyping] = useState<string | null>(null)  // 직접 입력 중인 화자
   const [draft, setDraft] = useState('')
@@ -109,6 +111,11 @@ export function SpeakerPanel({ info, labels, segments, names, onRename, onPlay }
         })}
       </ul>
       {unnamed.length > 0 && <p className="muted small">아직 안 붙인 이름: {unnamed.join(', ')}</p>}
+      {onMatch && (
+        <button className="btn btn-secondary btn-sm btn-block" onClick={onMatch}>
+          {labels.some((l) => !names[l]) ? '화자 이름 맞추기' : '화자 이름 다시 맞추기'}
+        </button>
+      )}
       {info.num_speakers_requested && labels.length !== info.num_speakers_requested && (
         <p className="muted small">알려 준 수와 다르게 나뉘었습니다. 말이 거의 없는 사람은 다른 화자로 합쳐질 수 있습니다.</p>
       )}

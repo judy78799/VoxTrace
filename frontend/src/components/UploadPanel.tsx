@@ -21,6 +21,8 @@ export interface TranscribeOptions {
   enableDiarization?: boolean
   numSpeakers?: number | null
   participants?: string[]
+  /** 참여자를 말을 먼저 시작한 순서로 적었음 */
+  participantsOrdered?: boolean
 }
 
 /** 참여자 이름을 인식 힌트(initial_prompt) 앞에 붙인다. 이미 들어 있는 이름은 다시 넣지 않는다 */
@@ -53,6 +55,7 @@ export function UploadPanel({ busy, error, onStart }: UploadPanelProps) {
     enableDiarization: true,
     numSpeakers: null,
     participants: [],
+    participantsOrdered: false,
   })
   const [namesAsHint, setNamesAsHint] = useState(false)
 
@@ -127,7 +130,8 @@ export function UploadPanel({ busy, error, onStart }: UploadPanelProps) {
           <ParticipantsInput
             numSpeakers={options.numSpeakers ?? null}
             participants={options.participants ?? []}
-            onChange={({ numSpeakers, participants }) => setOptions((o) => ({ ...o, numSpeakers, participants }))}
+            participantsOrdered={!!options.participantsOrdered}
+            onChange={({ numSpeakers, participants, participantsOrdered }) => setOptions((o) => ({ ...o, numSpeakers, participants, participantsOrdered }))}
           />
         )}
         {options.enableDiarization && (options.participants?.length ?? 0) > 0 && (

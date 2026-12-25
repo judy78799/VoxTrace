@@ -117,6 +117,7 @@ function App() {
     if (opts.enableDiarization) {
       if (opts.numSpeakers) params.set('num_speakers', String(opts.numSpeakers))
       for (const name of opts.participants ?? []) params.append('participants', name)
+      if (opts.participantsOrdered && opts.participants?.length) params.set('participants_ordered', 'true')
     }
     const source = new EventSource(`/api/audio/transcribe/stream?${params}`)
     sourceRef.current = source

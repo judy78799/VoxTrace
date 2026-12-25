@@ -203,6 +203,7 @@ def run_settings(t: Transcript) -> RunSettings:
         enable_diarization=bool(options.get("diarization")),
         num_speakers=t.num_speakers,
         participants=t.participants or [],
+        participants_ordered=bool(t.participants_ordered),
     )
 
 

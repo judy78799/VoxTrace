@@ -51,6 +51,7 @@ class TranscriptionRequest(BaseModel):
     # 화자 분리 (2026-12-19). 화자 수를 모르면 비운다. 참여자 이름은 화자에 이름을 붙일 때 고를 목록
     num_speakers: Optional[int] = Field(None, ge=1, le=10)
     participants: list[str] = Field(default_factory=list, max_length=10)
+    participants_ordered: bool = False  # 참여자를 말을 먼저 시작한 순서로 적었음
     hallucination_silence_threshold: Optional[float] = Field(None, ge=0.5, le=10.0)
 
 
@@ -170,6 +171,7 @@ class DiarizationInfo(BaseModel):
     found_speakers: Optional[int] = None
     num_speakers_requested: Optional[int] = None  # 사용자가 알려 준 화자 수 (None = 모름 → 자동 추정)
     participants: list[str] = Field(default_factory=list)
+    participants_ordered: bool = False  # 참여자를 말한 순서로 적었다고 사용자가 표시함 (화자 번호도 처음 말한 순서)
     speaker_names: dict[str, str] = Field(default_factory=dict)  # {"SPEAKER_00": "이름"}
     processing_time: Optional[float] = None
     error: Optional[str] = None  # 화자 분리를 요청했지만 실패한 이유

@@ -93,6 +93,8 @@ export interface DiarizationInfo {
   found_speakers: number | null
   num_speakers_requested: number | null  // null = 모름 → 자동 추정
   participants: string[]
+  /** 참여자를 말을 먼저 시작한 순서로 적었다고 표시함. 화자 번호도 처음 말한 순서라 맞추기 창에서 미리 고르는 데만 쓴다 */
+  participants_ordered: boolean
   speaker_names: Record<string, string>  // { SPEAKER_00: '이름' }
   processing_time: number | null
   error: string | null
@@ -166,6 +168,7 @@ export interface RunSettings {
   enable_diarization: boolean
   num_speakers: number | null
   participants: string[]
+  participants_ordered: boolean
 }
 
 /** 같은 녹음의 전사 한 번 (backend RunSummary). 지표는 AI 원문 기준, 정답이 없으면 null */

@@ -111,7 +111,8 @@ async def test_runs_compare_against_the_same_reference(tmp_path):
         st = (await c.get("/t/base/settings")).json()
         assert st == {"known": True, "enable_vad": True, "vad_threshold": 0.2, "hallucination_silence_threshold": 2.0,
                       "enable_enhancement": False, "enhancement_method": None, "initial_prompt": "회의",
-                      "enable_diarization": False, "num_speakers": None, "participants": []}
+                      "enable_diarization": False, "num_speakers": None, "participants": [],
+                      "participants_ordered": False}
         st = (await c.get("/t/old/settings")).json()
         assert st["known"] is False and st["enable_vad"] is None
 
@@ -121,4 +122,39 @@ async def test_runs_compare_against_the_same_reference(tmp_path):
         assert exp["cer"] == 0 and exp["settings"]["enable_vad"] is False
         assert old["cer"] == 1.0 and old["segment_count"] == 0
         assert (await c.get("/t/none/runs")).status_code == 404
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_participants_ordered_round_trip(tmp_path):
+    """'말한 순서로 적었음' 표시가 다시 전사 설정과 화자 정보로 그대로 돌아온다"""
+    from app.api.audio import diarization_info
+
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/t.db")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def override():
+        async with maker() as s:
+            yield s
+
+    t = Transcript(id="t", audio_file_id="f", model_name="m", model_version="v", language="ko",
+                   processing_time=1.0, created_at=datetime(2026, 12, 25),
+                   participants=["대표", "박민영"], participants_ordered=True, num_speakers=2,
+                   decode_options={"diarization": {"found_speakers": 2}})
+    async with maker() as s:
+        s.add(t)
+        await s.commit()
+
+    info = diarization_info(t)
+    assert info.participants == ["대표", "박민영"] and info.participants_ordered
+    assert info.speaker_names == {}  # 순서를 알려 줘도 이름을 자동으로 붙이지 않는다
+
+    app = FastAPI()
+    app.include_router(library.router, prefix="/t")
+    app.dependency_overrides[get_db] = override
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://x") as c:
+        settings = (await c.get("/t/t/settings")).json()
+    assert settings["participants"] == ["대표", "박민영"] and settings["participants_ordered"] is True
     await engine.dispose()

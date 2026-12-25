@@ -23,6 +23,7 @@ interface Form {
   enableDiarization: boolean
   numSpeakers: number | null
   participants: string[]
+  participantsOrdered: boolean
 }
 
 const fromSettings = (s: RunSettings): Form => ({
@@ -35,6 +36,7 @@ const fromSettings = (s: RunSettings): Form => ({
   enableDiarization: s.enable_diarization,
   numSpeakers: s.num_speakers,
   participants: s.participants,
+  participantsOrdered: s.participants_ordered,
 })
 
 const onOff = (v: boolean) => (v ? '켬' : '끔')
@@ -98,6 +100,7 @@ export function RetranscribeDialog({ transcriptId, onStart, onClose }: Props) {
       enableDiarization: form.enableDiarization,
       numSpeakers: form.enableDiarization ? form.numSpeakers : null,
       participants: form.enableDiarization ? form.participants : [],
+      participantsOrdered: form.enableDiarization && form.participantsOrdered,
       vadThreshold: form.enableVad ? Number(form.vadThreshold) : null,
       hallucinationSilenceThreshold: Number(form.silenceThreshold),
     })
@@ -160,7 +163,8 @@ export function RetranscribeDialog({ transcriptId, onStart, onClose }: Props) {
               <ParticipantsInput
                 numSpeakers={form.numSpeakers}
                 participants={form.participants}
-                onChange={({ numSpeakers, participants }) => setForm((f) => f && { ...f, numSpeakers, participants })}
+                participantsOrdered={form.participantsOrdered}
+                onChange={({ numSpeakers, participants, participantsOrdered }) => setForm((f) => f && { ...f, numSpeakers, participants, participantsOrdered })}
               />
             )}
             <label className="field">

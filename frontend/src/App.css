@@ -761,3 +761,21 @@ kbd {
 @media (max-width: 560px) {
   .library-move { width: 96px; }
 }
+
+/* 화자 이름 맞추기 (2026-12-25) */
+.match-list { list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.match-item {
+  display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--radius-sm);
+  border: 1px solid var(--border); background: var(--panel-2);
+}
+.match-head { display: flex; align-items: center; gap: 8px; }
+.match-head strong { color: var(--text-strong); }
+.match-play { margin-left: auto; }
+.match-sample { line-height: 1.5; }
+.match-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.match-choice { height: 30px; padding: 0 14px; font-size: 13px; border: 1px solid var(--border-strong); cursor: pointer; }
+.match-choice:hover { border-color: var(--faint); }
+.match-choice.on { background: var(--accent); border-color: var(--accent); color: white; }
+.speaker-pending { color: var(--warn); font-weight: 400; }
+.check-inline { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; cursor: pointer; }
+.check-inline input { margin-top: 3px; }

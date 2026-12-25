@@ -40,6 +40,7 @@ ADDED_COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("participants", "JSON"),      # 2026-12-19
         ("num_speakers", "INTEGER"),   # 2026-12-19
         ("speaker_names", "JSON"),     # 2026-12-19
+        ("participants_ordered", "BOOLEAN"),  # 2026-12-25
     ],
     "transcript_segments": [
         ("words", "JSON"),             # 2026-12-15

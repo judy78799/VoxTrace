@@ -118,6 +118,8 @@ class Transcript(Base):
 
     # 화자 정보 (2026-12-19). 사용자가 녹음을 올릴 때 알려 준 것과, 화자 분리 결과에 붙인 이름
     participants: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)  # ["홍길동", ...] 입력 순서
+    # 사용자가 '말을 먼저 시작한 사람부터 적었다'고 표시함 (2026-12-25). 화자 맞추기 창에서 미리 고를 때만 쓰고 확정하지 않는다
+    participants_ordered: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     num_speakers: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # 사용자가 알려 준 화자 수 (None = 모름)
     speaker_names: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)  # {"SPEAKER_00": "홍길동"} 사용자가 정함
 

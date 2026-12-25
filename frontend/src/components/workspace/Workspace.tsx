@@ -17,8 +17,9 @@ import { Inspector } from './Inspector'
 import { PlayerBar } from './PlayerBar'
 import { RetranscribeDialog } from './RetranscribeDialog'
 import { ReviewPanel } from './ReviewPanel'
+import { SpeakerMatchDialog } from './SpeakerMatchDialog'
 import { SpeakerPanel } from './SpeakerPanel'
-import { speakerLabels } from '../../utils/speakers'
+import { speakerLabels, needsMatching } from '../../utils/speakers'
 import { TranscriptEditor, type SpeakerContext } from './TranscriptEditor'
 
 interface WorkspaceProps {
@@ -60,6 +61,11 @@ export function Workspace({ result, onHome, onRetranscribe }: WorkspaceProps) {
   const diarization = result.diarization ?? null
   const enhancement = result.enhancement ?? null
   const labels = useMemo(() => speakerLabels(segments, diarization), [segments, diarization])
+  // 화자 이름 맞추기 창: 이름 없는 화자가 있으면 처음 열 때 띄운다. '나중에'를 누르면 이 전사에서는 다시 묻지 않는다
+  const matchLaterKey = `voxtrace.speakerMatchLater.${result.transcript_id ?? result.file_id}`
+  const [matchOpen, setMatchOpen] = useState(
+    () => !!result.transcript_id && needsMatching(diarization, labels, speakerNames) && !localStorage.getItem(matchLaterKey),
+  )
   const audioAvailable = result.audio_available !== false
   const transcriptId = result.transcript_id
   const [review, setReview] = useState<ReviewState | null>(null)
@@ -276,6 +282,7 @@ export function Workspace({ result, onHome, onRetranscribe }: WorkspaceProps) {
   const speakerContext = useMemo<SpeakerContext | null>(() => (diarization?.enabled ? {
     labels,
     names: speakerNames,
+    pending: diarization.participants.length > 0,
     onChange: async (index: number, speaker: string | null) => {
       const seg = segments[index]
       if (!seg.id) return
@@ -377,6 +384,7 @@ export function Workspace({ result, onHome, onRetranscribe }: WorkspaceProps) {
               setSpeakerNames(res.speaker_names)
             }}
             onPlay={(index) => playTarget({ kind: 'segment', index })}
+            onMatch={diarization.participants.length > 0 ? () => setMatchOpen(true) : undefined}
           />
         )}
 
@@ -481,6 +489,24 @@ export function Workspace({ result, onHome, onRetranscribe }: WorkspaceProps) {
             setTab('transcript')
             if (index !== null) select(index)
             seek(time)
+          }}
+        />
+      )}
+      {matchOpen && diarization && transcriptId && (
+        <SpeakerMatchDialog
+          info={diarization}
+          labels={labels}
+          segments={segments}
+          names={speakerNames}
+          audioAvailable={audioAvailable}
+          onPlay={(index) => playTarget({ kind: 'segment', index })}
+          onSave={async (names) => {
+            const res = await api.putSpeakerNames(transcriptId, names)
+            setSpeakerNames(res.speaker_names)
+          }}
+          onClose={(later) => {
+            if (later) localStorage.setItem(matchLaterKey, '1')
+            setMatchOpen(false)
           }}
         />
       )}

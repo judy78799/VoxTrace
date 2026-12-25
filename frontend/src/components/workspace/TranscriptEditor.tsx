@@ -24,6 +24,8 @@ import { UtteranceForm } from './UtteranceForm'
 export interface SpeakerContext {
   labels: string[]
   names: Record<string, string>
+  /** 참여자 이름을 받았는데 아직 이 화자에 이름을 붙이지 않았으면 '이름 전'으로 보인다 */
+  pending?: boolean
   onChange: (index: number, speaker: string | null) => Promise<void>
 }
 
@@ -514,7 +516,7 @@ function SpeakerSelect({ segment, speakers, onChange, disabled }: {
       >
         {!current && <option value="">화자 모름</option>}
         {speakers.labels.map((l) => (
-          <option key={l} value={l}>{speakerName(l, speakers.names)}{l === segment.speaker && edited ? ' (AI 결과)' : ''}</option>
+          <option key={l} value={l}>{speakerName(l, speakers.names, speakers.pending)}{l === segment.speaker && edited ? ' (AI 결과)' : ''}</option>
         ))}
       </select>
       {edited && <span className="speaker-edited">고침</span>}

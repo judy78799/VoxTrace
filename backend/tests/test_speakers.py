@@ -87,7 +87,7 @@ async def test_speaker_names_and_segment_fix_keep_ai_result(tmp_path):
 
         res = (await c.get("/t/t/result")).json()
         assert res["diarization"] == {"enabled": True, "found_speakers": 2, "num_speakers_requested": 2,
-                                      "participants": ["가", "나"], "speaker_names": {"SPEAKER_00": "나"},
+                                      "participants": ["가", "나"], "participants_ordered": False, "speaker_names": {"SPEAKER_00": "나"},
                                       "processing_time": None, "error": None}
         assert res["segments"][0]["speaker"] == "SPEAKER_00"
         assert res["segments"][0]["words"][0]["speaker"] == "SPEAKER_00"

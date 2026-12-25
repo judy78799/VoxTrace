@@ -147,6 +147,7 @@ class RunSettings(BaseModel):
     enable_diarization: bool = False
     num_speakers: Optional[int] = None
     participants: list[str] = Field(default_factory=list)
+    participants_ordered: bool = False
 
 
 class RunSummary(BaseModel):
